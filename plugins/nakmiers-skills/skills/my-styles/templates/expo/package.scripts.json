@@ -1,0 +1,8 @@
+{
+  "dev": "expo start -c",
+  "clean": "rm -rf .expo node_modules bun.lock",
+  "lint": "expo lint && eslint . && prettier --check \"**/*.{ts,tsx,js,jsx,json,md}\"",
+  "lint:fix": "eslint . --ext .ts,.tsx --fix && prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+  "build:ios": "eas build --profile development --platform ios",
+  "build:android": "eas build --profile development --platform android"
+}

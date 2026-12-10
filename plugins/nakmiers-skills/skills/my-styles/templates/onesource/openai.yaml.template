@@ -1,0 +1,4 @@
+interface:
+  display_name: "<Title Case Name>"
+  short_description: "<one-line summary derived from the skill description>"
+  default_prompt: "Use $<name> to <short action>."

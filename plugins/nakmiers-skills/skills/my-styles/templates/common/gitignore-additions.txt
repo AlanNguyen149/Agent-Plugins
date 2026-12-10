@@ -1,0 +1,22 @@
+# --- My standard .gitignore additions (append if missing) ---
+
+# env files (opt-in a single example only)
+.env*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# editor / os
+.DS_Store
+desktop.ini
+
+# agent tooling working dirs (never commit)
+.prompts
+.gstack/
+
+# --- Expo-only extras ---
+# .expo
+# ios/
+# android/

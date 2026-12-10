@@ -1,0 +1,12 @@
+{
+  "dev": "fuser -k 3000/tcp 2>/dev/null; grep -oP '(?<=\"pid\":)[0-9]+' .next/dev/lock 2>/dev/null | xargs -r kill -9 2>/dev/null; next dev",
+  "build": "next build",
+  "start": "next start",
+  "clean": "rm -rf .next node_modules bun.lock",
+  "lint": "eslint",
+  "lint:fix": "eslint . --fix",
+  "format": "prettier . --write",
+  "format:check": "prettier . --check",
+  "test": "vitest run",
+  "test:watch": "vitest"
+}

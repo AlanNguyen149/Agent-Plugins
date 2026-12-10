@@ -1,0 +1,4 @@
+interface:
+  display_name: "Skill Sync"
+  short_description: "Mirror Codex skills into Claude and reconcile the two"
+  default_prompt: "Use $skill-sync to mirror ~/.codex/skills into Claude and reconcile the two tools."

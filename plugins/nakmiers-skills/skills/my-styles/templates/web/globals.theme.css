@@ -1,0 +1,81 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+/*
+  Tailwind v4 CSS-first config (no tailwind.config.js).
+  This is my signature token scaffold — KEEP the token names, CHANGE the
+  hex values per project's brand. The default palette below is the
+  Deewas/DeewasExpo brand (yellow accent on warm neutral). For a new
+  product, pick a small semantic palette and only add domain colors
+  intentionally.
+
+  Semantic tokens I always define:
+    background, primary, dark-primary, secondary, light, dark,
+    light-gray, dark-gray
+  Fonts: Montserrat (display/sans) + Source Sans Pro (body).
+  Signature spacing: 21px and its half (10.5px).
+*/
+
+:root {
+  --background: #eae8e0;
+  --primary: #fbff7a;
+  --dark-primary: #facc15;
+  --secondary: #2c2b1e;
+  --light: #ffffff;
+  --dark: #525252;
+  --light-gray: #dcded6;
+  --dark-gray: #aaaaa0;
+
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-source-sans), ui-sans-serif, sans-serif;
+
+  --spacing-21: 21px;
+  --spacing-21\/2: 10.5px;
+
+  --color-background: var(--background);
+  --color-primary: var(--primary);
+  --color-dark-primary: var(--dark-primary);
+  --color-secondary: var(--secondary);
+  --color-light: var(--light);
+  --color-dark: var(--dark);
+  --color-light-gray: var(--light-gray);
+  --color-dark-gray: var(--dark-gray);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  * {
+    @apply m-0 box-border p-0 font-sans text-dark;
+  }
+  html {
+    @apply bg-background;
+  }
+  body {
+    @apply bg-background antialiased;
+  }
+  ::selection {
+    background-color: var(--dark-gray);
+  }
+}
+
+/* Signature transition utilities used across all my projects */
+.trans-200 {
+  @apply transition-all duration-200 ease-in-out;
+}
+.trans-300 {
+  @apply transition-all duration-300 ease-in-out;
+}
+.trans-500 {
+  @apply transition-all duration-500 ease-in-out;
+}

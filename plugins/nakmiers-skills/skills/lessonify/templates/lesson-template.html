@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<!--
+  Lessonify template. Copy this file, then:
+    1. Set <title>, brand text, and the badge in the topbar.
+    2. Edit panelMeta[] (bottom of file) so it matches your panels 1:1, in order.
+    3. Fill each <section class="panel" data-panel="N"> with content, including
+       the Note tab (panel 7) -- it's a standard tab, already wired up, not an
+       extra to add later. Only remove it if the user said they don't want one.
+    4. Replace quizData[] with your questions.
+    5. Rewrite the simulation scenarios for this lesson's mechanism.
+  Everything is inline on purpose: this must work offline from file:// forever.
+  Runs as-is, so you can open it and verify the shell before filling it in.
+-->
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LESSON TITLE - Interactive Lesson</title>
+<style>
+  :root{
+    --bg:#0a0e1a; --bg2:#0f1424; --card:#141a2e; --card2:#1a2140; --border:#2a3358;
+    --text:#e6ebff; --muted:#8b95c0;
+    --accent1:#8b5cf6; --accent2:#06b6d4; --accent3:#f472b6; --accent4:#fbbf24;
+    --good:#34d399; --bad:#f87171;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "SF Mono", "Fira Code", Consolas, Monaco, monospace;
+  }
+  *{box-sizing:border-box;}
+  /* 100dvh so mobile browser chrome can't cut off the bottom bar. */
+  html,body{height:100%;height:100dvh;}
+  body{margin:0;font-family:var(--font);background:var(--bg);color:var(--text);
+    line-height:1.5;overflow:hidden;display:flex;flex-direction:column;}
+  canvas#stars{position:fixed;inset:0;z-index:0;pointer-events:none;}
+  canvas#confetti{position:fixed;inset:0;z-index:9999;pointer-events:none;}
+
+  /* ---------- APP SHELL: fixed topbar / scrolling panels / fixed bottombar ---------- */
+  .app{position:relative;z-index:1;display:flex;flex-direction:column;height:100%;}
+
+  .topbar{flex:0 0 auto;padding:10px 16px 0;}
+  .topbar-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.3rem;}
+  .brand .emoji{font-size:1.6rem;cursor:pointer;transition:transform .2s;}
+  .brand .emoji:hover{transform:scale(1.25) rotate(8deg);}
+  .brand .grad{background:linear-gradient(90deg,var(--accent1),var(--accent2),var(--accent3));
+    background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:gradient-shift 5s linear infinite;}
+  @keyframes gradient-shift{0%{background-position:0% 50%;}100%{background-position:200% 50%;}}
+  .badge-mini{font-size:13px;font-weight:700;padding:6px 14px;border-radius:999px;
+    background:rgba(139,92,246,.15);border:1px solid var(--accent1);color:#c4b5fd;white-space:nowrap;}
+  /* Generous margin here: tabs crammed against the header read as broken. */
+  #progress-track{height:3px;background:var(--border);border-radius:3px;margin:14px 0 16px;overflow:hidden;}
+  #progress-fill{height:100%;width:0;background:linear-gradient(90deg,var(--accent1),var(--accent2),var(--accent3));
+    transition:width .35s ease;}
+
+  /* Centered, wrapping tab row. */
+  .tabs{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;padding-bottom:10px;}
+  .tab-btn{flex:0 0 auto;background:var(--card2);border:1px solid var(--border);color:var(--muted);
+    padding:9px 18px;border-radius:999px;font-size:15px;font-weight:600;cursor:pointer;
+    white-space:nowrap;transition:.2s;}
+  .tab-btn:hover{border-color:var(--accent2);color:var(--text);}
+  .tab-btn.active{background:linear-gradient(135deg,var(--accent1),var(--accent2));color:#fff;border-color:transparent;}
+
+  /* `safe center` centers short panels but falls back to start-alignment for tall
+     ones -- plain `center` would clip the top with no way to scroll back up. */
+  .panels{flex:1 1 auto;overflow-y:auto;padding:16px 24px 28px;scrollbar-gutter:stable;
+    display:flex;flex-direction:column;align-items:center;justify-content:safe center;}
+  .panel-inner{max-width:960px;width:100%;margin:auto 0;}
+  .panel{display:none;}
+  .panel.active{display:block;animation:panel-in .35s ease;}
+  @keyframes panel-in{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+
+  .eyebrow{color:var(--accent2);font-weight:700;font-size:14px;letter-spacing:1.2px;
+    text-transform:uppercase;margin-bottom:6px;}
+  h2.title{font-size:clamp(1.7rem,3.6vw,2.4rem);margin:0 0 10px;font-weight:800;}
+  h2.title .hl{color:var(--accent2);}
+  p.lead{color:var(--muted);font-size:1.15rem;margin:0 0 20px;}
+
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;
+    padding:22px 26px;transition:transform .2s,border-color .2s;}
+  .card:hover{border-color:var(--accent1);}
+  .card + .card{margin-top:16px;}
+  .card h4{margin:0 0 6px;font-size:1.15rem;}
+  .card p{margin:0 0 10px;font-size:1.02rem;}
+
+  .bottombar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:12px 24px;border-top:1px solid var(--border);background:rgba(10,14,26,.7);backdrop-filter:blur(6px);}
+  .nav-btn{background:var(--card2);border:1px solid var(--border);color:var(--text);padding:10px 20px;
+    border-radius:10px;cursor:pointer;font-size:15px;font-weight:700;transition:.2s;}
+  .nav-btn:hover:not(:disabled){border-color:var(--accent1);}
+  .nav-btn:disabled{opacity:.3;cursor:default;}
+  #step-label{color:var(--muted);font-size:14.5px;font-weight:600;}
+
+  /* ---------- Intro panel ---------- */
+  .intro-hero{text-align:center;padding:24px 0 12px;}
+  .intro-hero .emoji-row{display:flex;justify-content:center;gap:26px;font-size:2.8rem;margin-bottom:16px;}
+  .intro-hero .emoji-row span{display:inline-block;animation:float 3s ease-in-out infinite;cursor:pointer;}
+  .intro-hero .emoji-row span:nth-child(2){animation-delay:.4s;}
+  .intro-hero .emoji-row span:nth-child(3){animation-delay:.8s;}
+  @keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);}}
+  .intro-hero h1{font-size:clamp(2.4rem,6vw,3.4rem);margin:0 0 16px;font-weight:800;
+    background:linear-gradient(90deg,var(--accent1),var(--accent2),var(--accent3),var(--accent1));
+    background-size:300% auto;-webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:gradient-shift2 6s linear infinite;}
+  @keyframes gradient-shift2{0%{background-position:0% 50%;}100%{background-position:300% 50%;}}
+  .intro-hero p{color:var(--muted);max-width:680px;margin:0 auto 24px;font-size:1.2rem;}
+  .start-btn{background:linear-gradient(135deg,var(--accent1),var(--accent2));border:none;color:#fff;
+    font-weight:700;padding:14px 30px;border-radius:14px;cursor:pointer;font-size:17px;}
+  .intro-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:28px;}
+  .intro-features .card{text-align:center;padding:20px 16px;}
+  .intro-features .card .fi{font-size:2rem;margin-bottom:8px;}
+  .intro-features .card h4{font-size:1rem;}
+  .intro-features .card p{font-size:.92rem;color:var(--muted);margin:0;}
+
+  /* An empty box still has padding+border, so transform alone leaves a ghost pill
+     floating on screen. opacity+visibility is what actually hides it. */
+  #joke-toast{position:fixed;bottom:70px;left:50%;transform:translateX(-50%) translateY(20px);
+    opacity:0;visibility:hidden;background:var(--card2);border:1px solid var(--accent3);
+    padding:12px 20px;border-radius:14px;font-size:13px;max-width:400px;text-align:center;
+    transition:transform .4s cubic-bezier(.34,1.56,.64,1),opacity .3s ease,visibility 0s linear .3s;
+    z-index:500;box-shadow:0 10px 40px rgba(0,0,0,.5);}
+  #joke-toast.show{transform:translateX(-50%) translateY(0);opacity:1;visibility:visible;
+    transition:transform .4s cubic-bezier(.34,1.56,.64,1),opacity .3s ease,visibility 0s linear;}
+
+  /* ---------- Comparison cards + segmented toggle ---------- */
+  .vs-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px;}
+  @media(max-width:640px){.vs-grid{grid-template-columns:1fr;}}
+  .vs-card h3{margin:0 0 10px;font-size:1.3rem;display:flex;align-items:center;gap:8px;}
+  .vs-card.side-a{border-color:var(--accent4);}
+  .vs-card.side-b{border-color:var(--accent3);}
+  .vs-card ul{margin:10px 0 0;padding-left:20px;color:var(--muted);font-size:1rem;}
+  .vs-card ul li{margin-bottom:6px;}
+  .metaphor{font-size:.98rem;background:rgba(255,255,255,.04);border-radius:10px;padding:12px 14px;margin-top:12px;}
+
+  .vs-toggle-wrap{display:flex;flex-direction:column;align-items:center;gap:14px;margin-top:14px;}
+  .switch{position:relative;width:268px;height:52px;background:var(--card2);border:1px solid var(--border);
+    border-radius:999px;cursor:pointer;user-select:none;}
+  /* Both labels sit on the track; the knob covers the active one and carries its
+     own label. Keeping the inactive label visible is what makes it read as a
+     switch rather than a button. */
+  .switch-labels{position:absolute;inset:0;display:flex;z-index:0;}
+  .switch-labels span{flex:1;display:flex;align-items:center;justify-content:center;
+    font-size:13px;color:var(--muted);font-weight:600;}
+  .switch .knob{position:absolute;z-index:1;top:3px;left:3px;width:130px;height:44px;border-radius:999px;
+    background:linear-gradient(90deg,var(--accent4),#f59e0b);
+    transition:transform .35s cubic-bezier(.34,1.56,.64,1),background .35s ease,color .35s ease;
+    display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;font-size:14px;
+    color:#3a2900;white-space:nowrap;}
+  .switch.side-b-mode .knob{transform:translateX(130px);
+    background:linear-gradient(90deg,var(--accent3),var(--accent1));color:#fff;}
+  #vs-detail{max-width:640px;text-align:center;color:var(--muted);font-size:1.02rem;min-height:24px;}
+
+  .tool-pills{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px;}
+  .pill{background:var(--card2);border:1px solid var(--border);border-radius:9px;padding:7px 13px;
+    font-family:var(--mono);font-size:14.5px;color:var(--accent2);}
+
+  /* ---------- Example Simulation ---------- */
+  .sim-box{background:var(--card2);border:1px solid var(--border);border-radius:16px;padding:20px;margin-top:16px;}
+  .sim-buttons{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:14px;}
+  .sim-btn{background:linear-gradient(135deg,rgba(139,92,246,.15),rgba(6,182,212,.15));
+    border:1px solid var(--accent1);color:var(--text);padding:9px 16px;border-radius:9px;
+    cursor:pointer;font-size:14.5px;transition:.2s;}
+  .sim-btn:hover{background:var(--accent1);}
+  .sim-input-row{display:flex;gap:8px;margin-bottom:14px;}
+  .sim-input-row input{flex:1;background:var(--bg2);border:1px solid var(--border);border-radius:9px;
+    padding:10px 14px;color:var(--text);font-size:15px;}
+  .sim-input-row button{background:var(--accent2);border:none;color:#00303a;font-weight:700;
+    padding:0 20px;border-radius:9px;cursor:pointer;font-size:14.5px;}
+  /* scrollbar-gutter + padding keeps the scrollbar off the last bubble's edge;
+     the negative margin cancels the padding so the box doesn't visibly grow. */
+  #sim-log{min-height:34px;display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;
+    scrollbar-gutter:stable;padding:2px 10px 10px 2px;margin:-2px -10px -10px -2px;}
+  /* word-break: a long unbroken token in a mono-font result bubble (a file
+     snippet, a long id) has no natural wrap point and forces #sim-log to
+     scroll horizontally -- the same scroll-trap mistake as elsewhere, just
+     from content instead of layout. */
+  .log-bubble{border-radius:11px;padding:10px 14px;font-size:14.5px;opacity:0;animation:pop-in .4s forwards;
+    white-space:pre-wrap;word-break:break-word;}
+  @keyframes pop-in{from{opacity:0;transform:translateY(8px) scale(.97);}to{opacity:1;transform:translateY(0) scale(1);}}
+  .log-user{background:rgba(6,182,212,.12);border:1px solid var(--accent2);align-self:flex-end;}
+  .log-thinking{background:rgba(255,255,255,.04);border:1px dashed var(--muted);color:var(--muted);font-style:italic;}
+  .log-call{background:rgba(139,92,246,.14);border:1px solid var(--accent1);font-family:var(--mono);}
+  .log-call .badge-tool{display:inline-block;background:var(--accent1);color:#fff;padding:2px 7px;
+    border-radius:5px;font-size:11.5px;margin-right:7px;font-family:var(--font);font-weight:700;}
+  .log-result{background:rgba(52,211,153,.12);border:1px solid var(--good);font-family:var(--mono);}
+  .log-final{background:linear-gradient(135deg,rgba(244,114,182,.14),rgba(139,92,246,.14));
+    border:1px solid var(--accent3);font-weight:600;}
+  .log-ask{background:rgba(251,191,36,.14);border:1px solid var(--accent4);}
+  .dots span{animation:blink 1.4s infinite;}
+  .dots span:nth-child(2){animation-delay:.2s;}
+  .dots span:nth-child(3){animation-delay:.4s;}
+  @keyframes blink{0%,80%,100%{opacity:.2;}40%{opacity:1;}}
+  .ask-reply-row{display:flex;gap:8px;margin-top:8px;}
+  .ask-reply-row input{flex:1;background:var(--bg2);border:1px solid var(--border);border-radius:7px;
+    padding:7px 10px;color:var(--text);font-size:14px;}
+  .ask-reply-row button{background:var(--accent4);border:none;color:#3a2900;font-weight:700;
+    padding:0 14px;border-radius:7px;cursor:pointer;font-size:14px;}
+
+  /* ---------- Reveal cards + branching flow ---------- */
+  .combo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:14px;}
+  .combo-card{padding:16px 18px;}
+  .combo-card p{color:var(--muted);font-size:14px;}
+  .reveal-btn{background:none;border:1px solid var(--accent2);color:var(--accent2);padding:7px 15px;
+    border-radius:9px;cursor:pointer;font-size:13.5px;}
+  .combo-steps{margin-top:10px;display:none;flex-direction:column;gap:6px;}
+  .combo-steps.show{display:flex;}
+  .combo-steps div{font-family:var(--mono);font-size:13px;background:var(--bg2);padding:7px 10px;
+    border-radius:7px;border-left:3px solid var(--accent1);}
+
+  .flow-log{background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:16px;
+    margin-top:14px;font-size:14.5px;min-height:36px;}
+  .flow-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;}
+  .flow-actions button{background:var(--accent3);border:none;color:#3a0021;font-weight:700;
+    padding:9px 18px;border-radius:9px;cursor:pointer;font-size:14px;}
+  .flow-actions button.secondary{background:none;border:1px solid var(--muted);color:var(--muted);}
+  .flow-node{display:inline-block;padding:6px 12px;border-radius:7px;background:var(--bg2);
+    font-family:var(--mono);font-size:13px;margin:3px;border:1px solid var(--border);}
+  .flow-node.active{border-color:var(--accent3);color:var(--accent3);box-shadow:0 0 10px rgba(244,114,182,.4);}
+
+  /* ---------- Callouts ---------- */
+  .info-box{border-left:4px solid var(--accent2);background:rgba(6,182,212,.06);border-radius:0 12px 12px 0;
+    padding:14px 18px;margin:16px 0;font-size:1rem;}
+  .info-box .tag{font-size:12px;font-weight:700;color:var(--accent2);letter-spacing:1px;
+    text-transform:uppercase;margin-bottom:6px;display:block;}
+  .exam-box{border-left:4px solid var(--accent4);background:rgba(251,191,36,.06);border-radius:0 12px 12px 0;
+    padding:16px 20px;margin-top:12px;}
+  .exam-box .tag{color:var(--accent4);font-weight:700;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;}
+  .exam-box ol{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:1rem;}
+  .exam-box ol li{margin-bottom:5px;}
+
+  /* ---------- Quiz ---------- */
+  .quiz-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px 26px;}
+  .quiz-q{font-weight:700;margin-bottom:16px;font-size:1.2rem;}
+  .quiz-opts{display:flex;flex-direction:column;gap:10px;}
+  .opt{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:13px 16px;
+    cursor:pointer;transition:.2s;font-size:15.5px;}
+  .opt:hover{border-color:var(--accent2);}
+  .opt.correct{background:rgba(52,211,153,.18);border-color:var(--good);}
+  .opt.wrong{background:rgba(248,113,113,.18);border-color:var(--bad);}
+  .opt.disabled{pointer-events:none;}
+  .quiz-explain{margin-top:12px;font-size:14px;color:var(--muted);background:var(--bg2);
+    padding:11px 15px;border-radius:9px;display:none;}
+  .quiz-explain.show{display:block;}
+  #quiz-progress{color:var(--muted);font-size:14.5px;margin-bottom:12px;}
+  #quiz-result{display:none;text-align:center;padding:30px 10px;}
+  #quiz-result.show{display:block;}
+  #quiz-result h3{font-size:1.9rem;margin:10px 0;}
+  .retry-btn{margin-top:14px;background:linear-gradient(135deg,var(--accent1),var(--accent2));border:none;
+    color:#fff;font-weight:700;padding:13px 28px;border-radius:12px;cursor:pointer;font-size:16px;}
+
+  /* Arrow icons as SVG, never as "->" characters: scales with font-size,
+     inherits currentColor, renders identically on every platform. */
+  .icon-inline{width:1em;height:1em;display:inline-block;vertical-align:-0.15em;color:currentColor;}
+
+  /* ---------- Note tab (see SKILL.md section 5) ----------
+     Standard, not optional -- every lesson ships with this. Delete it only if the
+     user explicitly said they don't want a copy-ready reference for this lesson
+     (and if so, also remove the matching HTML/JS below). */
+  .notes-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;}
+  .notes-hint{color:var(--muted);font-size:.95rem;}
+  .copy-btn{background:linear-gradient(135deg,var(--accent1),var(--accent2));border:none;color:#fff;
+    font-weight:700;padding:11px 22px;border-radius:11px;cursor:pointer;font-size:15px;
+    display:inline-flex;align-items:center;gap:8px;transition:.2s;white-space:nowrap;}
+  .copy-btn:hover{filter:brightness(1.12);}
+  .copy-btn.done{background:linear-gradient(135deg,var(--good),#10b981);color:#04231a;}
+  .copy-btn.failed{background:linear-gradient(135deg,var(--accent4),#f59e0b);color:#3a2900;}
+
+  /* Everything flows in the normal panel scroll -- no nested scrollable boxes,
+     same rule as the rest of the app. A plain markdown <pre> dump is exactly the
+     mistake this pattern replaces. */
+  .note-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0 0 20px;}
+  @media (max-width:640px){.note-grid{grid-template-columns:1fr;}}
+  .note-card{border-left-width:4px;}
+  /* One color per concept card, reused consistently -- this is most of what makes
+     it read as "structured" instead of "dumped". Add more (cy/pu/pk/am) as needed. */
+  .note-card.cy{border-color:var(--accent2);}
+  .note-card.pu{border-color:var(--accent1);}
+  .note-card.pk{border-color:var(--accent3);}
+  .note-card.am{border-color:var(--accent4);}
+  .note-card h4{display:flex;align-items:center;gap:8px;font-size:1.05rem;margin:0 0 10px;}
+  .note-card ul{margin:0;padding-left:20px;color:var(--muted);font-size:.95rem;}
+  .note-card ul li{margin-bottom:6px;}
+  .note-card ul li b{color:var(--text);}
+  .note-card p{color:var(--muted);font-size:.95rem;margin:0;}
+
+  .note-section-title{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.05rem;
+    margin:26px 0 12px;color:var(--text);}
+  .note-section-title .num{display:inline-flex;align-items:center;justify-content:center;
+    width:26px;height:26px;border-radius:8px;background:var(--card2);border:1px solid var(--border);
+    color:var(--accent2);font-size:.85rem;flex:0 0 auto;}
+
+  /* Editor-styled code panel instead of a plain gray block. */
+  .code-panel{background:#0d1220;border:1px solid var(--border);border-radius:14px;overflow:hidden;}
+  .code-panel-header{display:flex;align-items:center;gap:7px;padding:10px 14px;
+    background:var(--card2);border-bottom:1px solid var(--border);}
+  .code-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto;}
+  .code-dot.red{background:#f87171;} .code-dot.yellow{background:#fbbf24;} .code-dot.green{background:#34d399;}
+  .code-filename{margin-left:6px;color:var(--muted);font-family:var(--mono);font-size:12.5px;flex:1;}
+  .code-copy-btn{background:none;border:1px solid var(--border);color:var(--muted);font-size:12px;
+    padding:5px 11px;border-radius:7px;cursor:pointer;transition:.2s;white-space:nowrap;}
+  .code-copy-btn:hover{border-color:var(--accent2);color:var(--text);}
+  .code-copy-btn.done{border-color:var(--good);color:var(--good);}
+  .code-copy-btn.failed{border-color:var(--accent4);color:var(--accent4);}
+  /* pre-wrap, not overflow-x -- long lines wrap instead of opening a scrollbar. */
+  #code-block{margin:0;padding:18px 20px;font-family:var(--mono);font-size:13px;line-height:1.75;
+    color:var(--text);white-space:pre-wrap;word-break:break-word;}
+  .tok-kw{color:var(--accent2);}
+  .tok-str{color:#6ee7b7;}
+  .tok-com{color:var(--muted);font-style:italic;}
+  .tok-type{color:var(--accent3);}
+  @media (max-width:640px){
+    .copy-btn{width:100%;justify-content:center;}
+    #code-block{font-size:12px;padding:14px 15px;}
+  }
+
+  /* ---------- RESPONSIVE ---------- */
+  @media (max-width:768px){
+    .topbar{padding:10px 14px 0;}
+    .badge-mini{font-size:11.5px;padding:5px 11px;}
+    .panels{padding:14px 16px 22px;}
+    .card,.quiz-card{padding:18px 20px;}
+    .bottombar{padding:10px 16px;}
+  }
+  @media (max-width:640px){
+    .brand{font-size:1.1rem;} .brand .emoji{font-size:1.35rem;}
+    .badge-mini{white-space:normal;text-align:center;}
+    .topbar-row{justify-content:center;text-align:center;}
+    .tabs{gap:8px;} .tab-btn{font-size:13.5px;padding:8px 14px;}
+    h2.title{font-size:clamp(1.4rem,5.5vw,1.9rem);}
+    p.lead{font-size:1.02rem;}
+    .intro-hero h1{font-size:clamp(2rem,9vw,2.8rem);}
+    .intro-hero p{font-size:1.05rem;}
+    .intro-hero .emoji-row{font-size:2.2rem;gap:18px;}
+    .vs-card h3{font-size:1.15rem;}
+    .switch{width:220px;height:46px;}
+    .switch .knob{width:106px;height:38px;font-size:12.5px;gap:4px;}
+    .switch.side-b-mode .knob{transform:translateX(106px);}
+    .quiz-q{font-size:1.05rem;} .opt{font-size:14px;padding:11px 14px;}
+  }
+  @media (max-width:420px){
+    .badge-mini{display:none;}
+    .tabs{gap:6px;} .tab-btn{font-size:12.5px;padding:7px 12px;}
+    .card,.quiz-card{padding:15px 16px;}
+    .sim-buttons .sim-btn{font-size:13px;padding:8px 13px;}
+    .bottombar{padding:8px 12px;gap:6px;}
+    .nav-btn{padding:9px 14px;font-size:13.5px;}
+    #step-label{font-size:12px;}
+    .switch{width:196px;} .switch .knob{width:94px;font-size:11.5px;}
+    .switch.side-b-mode .knob{transform:translateX(94px);}
+  }
+  @media (max-height:640px){
+    .intro-hero{padding:10px 0 4px;}
+    .intro-hero .emoji-row{margin-bottom:8px;}
+    .intro-features{margin-top:16px;}
+    #progress-track{margin:8px 0 10px;}
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M20 12H4M11 19l-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<canvas id="stars"></canvas>
+<canvas id="confetti"></canvas>
+<div id="joke-toast"></div>
+
+<div class="app">
+  <div class="topbar">
+    <div class="topbar-row">
+      <div class="brand"><span class="emoji" id="joke-emoji" title="Click me">🤖</span> <span class="grad">LESSON TITLE</span></div>
+      <div class="badge-mini">BADGE / COURSE / EXAM WEIGHT</div>
+    </div>
+    <div id="progress-track"><div id="progress-fill"></div></div>
+    <div class="tabs" id="tabs"></div>
+  </div>
+
+  <div class="panels" id="panels-wrap">
+    <div class="panel-inner">
+
+      <!-- ============ PANEL 0: INTRO ============ -->
+      <section class="panel" data-panel="0">
+        <div class="intro-hero">
+          <div class="emoji-row"><span>🤖</span><span>🔧</span><span>🧠</span></div>
+          <h1>LESSON TITLE</h1>
+          <p>One-paragraph hook: the question this lesson answers, phrased so it sounds worth answering.</p>
+          <button class="start-btn" onclick="goTo(1)">Start <svg class="icon-inline"><use href="#i-arrow-right"></use></svg></button>
+        </div>
+        <div class="intro-features">
+          <div class="card"><div class="fi">⚖️</div><h4>Concept</h4><p>What this panel covers</p></div>
+          <div class="card"><div class="fi">🔗</div><h4>Mechanism</h4><p>What this panel covers</p></div>
+          <div class="card"><div class="fi">🧩</div><h4>Principles</h4><p>What this panel covers</p></div>
+          <div class="card"><div class="fi">🧠</div><h4>Quiz</h4><p>Questions with explanations</p></div>
+        </div>
+        <div class="info-box">
+          <span class="tag">How to use this page</span>
+          Use the tabs above (or the Prev/Next buttons below) to move between sections - no long scrolling.
+          Every section has something you can click.
+        </div>
+      </section>
+
+      <!-- ============ PANEL 1: CORE CONCEPT (comparison + toggle) ============ -->
+      <section class="panel" data-panel="1">
+        <div class="eyebrow">01 - Core concept</div>
+        <h2 class="title">Side A vs <span class="hl">Side B</span></h2>
+        <p class="lead">One line on why these two are worth telling apart.</p>
+
+        <div class="vs-grid">
+          <div class="card vs-card side-a">
+            <h3>📖 Side A</h3>
+            <p style="font-size:1.02rem;">Definition in one sentence.</p>
+            <ul><li>Trait</li><li>Trait</li><li>Best for: ...</li></ul>
+            <div class="metaphor">🍳 Like a <b>recipe</b>: same steps, same dish every time.</div>
+          </div>
+          <div class="card vs-card side-b">
+            <h3>🧭 Side B</h3>
+            <p style="font-size:1.02rem;">Definition in one sentence.</p>
+            <ul><li>Trait</li><li>Trait</li><li>Best for: ...</li></ul>
+            <div class="metaphor">🗺️ Like a <b>GPS</b>: give it the destination, it reroutes around traffic.</div>
+          </div>
+        </div>
+
+        <div class="vs-toggle-wrap">
+          <div class="switch" id="vs-switch" onclick="toggleVS()">
+            <div class="switch-labels"><span>Side A</span><span>Side B</span></div>
+            <div class="knob" id="vs-knob">📖 Side A</div>
+          </div>
+          <div id="vs-detail">Click the switch for a concrete example of each 👆</div>
+        </div>
+      </section>
+
+      <!-- ============ PANEL 2: MECHANISM (Example Simulation) ============ -->
+      <section class="panel" data-panel="2">
+        <div class="eyebrow">02 - How it works</div>
+        <h2 class="title">Simple pieces <svg class="icon-inline"><use href="#i-arrow-right"></use></svg> <span class="hl">complex behaviour</span></h2>
+        <p class="lead">One line on the mechanism this simulation demonstrates.</p>
+
+        <div class="tool-pills">
+          <span class="pill">piece_one()</span><span class="pill">piece_two()</span><span class="pill">piece_three()</span>
+        </div>
+
+        <div class="card">
+          <b style="font-size:1.1rem;">🧪 Example Simulation</b>
+          <p style="color:var(--muted);font-size:1rem;margin:6px 0 0;">
+            Pick a scenario (or type your own) to watch it run step by step - simulated in your
+            browser, no real API calls.
+          </p>
+          <div class="sim-box">
+            <div class="sim-buttons">
+              <button class="sim-btn" onclick="runScenario('simple')">🕐 Simple case</button>
+              <button class="sim-btn" onclick="runScenario('chained')">➕ Chained case</button>
+              <button class="sim-btn" onclick="runScenario('askback')">❓ Missing info case</button>
+            </div>
+            <div class="sim-input-row">
+              <input id="sim-free-input" placeholder="Or type your own..." onkeydown="if(event.key==='Enter')runFreeText()"/>
+              <button onclick="runFreeText()">Send</button>
+            </div>
+            <div id="sim-log"></div>
+          </div>
+        </div>
+
+        <div class="info-box">
+          <span class="tag">Key takeaway</span>
+          The one sentence you want remembered from watching this run.
+        </div>
+      </section>
+
+      <!-- ============ PANEL 3: PRINCIPLES (reveal cards) ============ -->
+      <section class="panel" data-panel="3">
+        <div class="eyebrow">03 - Design principle</div>
+        <h2 class="title">The principle, <span class="hl">stated plainly</span></h2>
+        <p class="lead">Why it holds, in one line.</p>
+        <div class="combo-grid">
+          <div class="card combo-card">
+            <h4>🐛 Case one</h4>
+            <p>The naive expectation...</p>
+            <button class="reveal-btn" onclick="toggleCombo(this)">Show how 👇</button>
+            <div class="combo-steps"><div>1. step</div><div>2. step</div><div>3. step</div></div>
+          </div>
+          <div class="card combo-card">
+            <h4>✏️ Case two</h4>
+            <p>The naive expectation...</p>
+            <button class="reveal-btn" onclick="toggleCombo(this)">Show how 👇</button>
+            <div class="combo-steps"><div>1. step</div><div>2. step</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ PANEL 4: APPLIED (branching flow) ============ -->
+      <section class="panel" data-panel="4">
+        <div class="eyebrow">04 - Applied</div>
+        <h2 class="title">A real <span class="hl">end-to-end</span> run</h2>
+        <p class="lead">Set up the scenario in one line.</p>
+        <div class="card">
+          <b style="font-size:1.1rem;">🎬 Example Simulation</b>
+          <div class="flow-log" id="flow-log">Press Start to begin...</div>
+          <div style="margin-top:6px;">
+            <span class="flow-node" id="node-1">step_one</span>
+            <span class="flow-node" id="node-2">your choice</span>
+            <span class="flow-node" id="node-3">step_two</span>
+            <span class="flow-node" id="node-4">done</span>
+          </div>
+          <div class="flow-actions" id="flow-actions"><button onclick="flowStart()">▶️ Start</button></div>
+        </div>
+        <div class="info-box"><span class="tag">Why it matters</span> What the branch you just took proves.</div>
+      </section>
+
+      <!-- ============ PANEL 5: BEYOND THE LESSON ============ -->
+      <section class="panel" data-panel="5">
+        <div class="eyebrow">05 - Beyond the lesson</div>
+        <h2 class="title">Wider <span class="hl">context</span></h2>
+        <p class="lead">
+          This section is <b>not in the original lesson</b> - added context to go deeper.
+          Keeping that boundary explicit matters when studying from this later.
+        </p>
+        <div class="card"><h4>🛠️ Extra one</h4><p style="color:var(--muted);font-size:1rem;">...</p></div>
+        <div class="card"><h4>🧩 Extra two</h4><p style="color:var(--muted);font-size:1rem;">...</p></div>
+        <div class="exam-box">
+          <span class="tag">🎯 Exam relevance</span>
+          <p style="margin:6px 0 0;font-size:1rem;">Where this shows up and how it tends to be asked:</p>
+          <ol><li>Point</li><li>Point</li><li>Point</li></ol>
+        </div>
+      </section>
+
+      <!-- ============ PANEL 6: QUIZ ============ -->
+      <section class="panel" data-panel="6">
+        <div class="eyebrow">🧠 Quick check</div>
+        <h2 class="title">Quiz: <span class="hl">LESSON TITLE</span></h2>
+        <p class="lead">Questions to lock the ideas in.</p>
+        <div id="quiz-progress"></div>
+        <div id="quiz-container"></div>
+        <div id="quiz-result">
+          <div id="quiz-result-emoji" style="font-size:3.2rem;"></div>
+          <h3 id="quiz-result-title"></h3>
+          <p id="quiz-result-desc" style="color:var(--muted);font-size:1.05rem;"></p>
+          <button class="retry-btn" onclick="resetQuiz()">🔄 Try again</button>
+        </div>
+      </section>
+
+      <!-- ============ PANEL 7: NOTE ============
+           Standard closing tab, already wired into panelMeta below and the JS
+           block near the bottom of <script>. Fill in real content here -- only
+           delete this <section> (and the matching panelMeta entry + JS block)
+           if the user explicitly said they don't want a Note tab this time. -->
+      <section class="panel" data-panel="7">
+        <div class="eyebrow">📝 Quick reference</div>
+        <h2 class="title">Note <span class="hl">to copy into your notebook</span></h2>
+        <p class="lead">Enough to be useful, nothing to skim past. View it here, or copy the Markdown straight into Notion/Obsidian.</p>
+
+        <div class="notes-toolbar">
+          <span class="notes-hint">Copies as Markdown - headings, bullets, and the code block survive the paste.</span>
+          <button class="copy-btn" id="copy-notes-btn" onclick="copyRawNotes(this)">📋 Copy all</button>
+        </div>
+
+        <!-- One card per concept, one color each -- never one card holding
+             everything. Add/remove cards to match how many ideas this lesson has. -->
+        <div class="note-grid">
+          <div class="card note-card cy">
+            <h4>⚖️ Concept one</h4>
+            <ul><li><b>Term</b>: definition in one line.</li><li>Second point.</li></ul>
+          </div>
+          <div class="card note-card pu">
+            <h4>🔗 Concept two</h4>
+            <ul><li>Point.</li><li>Point.</li></ul>
+          </div>
+          <div class="card note-card pk">
+            <h4>🧩 Principle one</h4>
+            <p>Statement in one or two sentences.</p>
+          </div>
+          <div class="card note-card am">
+            <h4>🎬 Principle two</h4>
+            <p>Statement in one or two sentences.</p>
+          </div>
+        </div>
+
+        <div class="note-section-title"><span class="num">TS</span> Code example</div>
+        <div class="code-panel">
+          <div class="code-panel-header">
+            <span class="code-dot red"></span><span class="code-dot yellow"></span><span class="code-dot green"></span>
+            <span class="code-filename">example.ts</span>
+            <button class="code-copy-btn" id="copy-code-btn" onclick="copyCodeSnippet(this)">📋 Copy code</button>
+          </div>
+          <pre id="code-block"></pre>
+        </div>
+
+        <div class="exam-box" style="margin-top:20px;">
+          <span class="tag">🎯 For the exam / interview / whatever's next</span>
+          <ol><li>Point.</li><li>Point.</li><li>Point.</li></ol>
+        </div>
+
+        <!-- The "beyond the lesson" material gets the same bulleted treatment as
+             the concept cards above, not a one-line summary -- it's usually where
+             the most distinct sub-points live (extra tools, extra patterns...).
+             Plain .card (not .note-card) so it still reads as visually separate
+             from the source material, per the "mark what you added" rule. -->
+        <div class="note-section-title"><span class="num">+</span> Beyond the lesson</div>
+        <div class="card" style="border-left:4px solid var(--accent2);">
+          <p style="color:var(--muted);font-size:.95rem;margin:0 0 10px;"><b style="color:var(--text)">Not in the original source</b> - one line on why this context helps.</p>
+          <ul style="margin:0;padding-left:20px;color:var(--muted);font-size:.95rem;">
+            <li>Added point one, as concrete as the source material's own points.</li>
+            <li>Added point two.</li>
+          </ul>
+        </div>
+
+        <!-- type="text/plain" so the browser never parses this: backticks, angle
+             brackets, and code fences all go in verbatim, no escaping needed.
+             This block is the ONLY place the note's text lives -- the cards above
+             are how it's *displayed*, this is what actually gets copied, and the
+             TS snippet the code panel highlights is extracted from here too, so
+             there is never a second copy of the same content to drift out of sync. -->
+        <script type="text/plain" id="raw-notes-src">
+# LESSON TITLE
+
+## Concept one
+- **Term**: definition in one line.
+- Second point.
+
+## Concept two
+- Point.
+- Point.
+
+## Principle one
+Statement in one or two sentences.
+
+## Principle two
+Statement in one or two sentences.
+
+## Code example
+
+```typescript
+import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic();
+
+// Replace with a short, real, runnable snippet illustrating the lesson's
+// central contrast or mechanism -- not a generic hello-world. If it involves
+// an agent calling tools, use betaTool()/betaZodTool() + toolRunner() instead
+// of hand-writing the loop -- see SKILL.md section 5.
+async function example() {
+  const res = await client.messages.create({
+    model: "claude-sonnet-5",
+    max_tokens: 256,
+    messages: [{ role: "user", content: "..." }],
+  });
+  return res;
+}
+```
+
+## For the exam
+1. Point.
+2. Point.
+3. Point.
+        </script>
+      </section>
+
+    </div>
+  </div>
+
+  <div class="bottombar">
+    <button class="nav-btn" id="prevBtn" onclick="goTo(currentPanel-1)"><svg class="icon-inline"><use href="#i-arrow-left"></use></svg> Prev</button>
+    <span id="step-label"></span>
+    <button class="nav-btn" id="nextBtn" onclick="goTo(currentPanel+1)">Next <svg class="icon-inline"><use href="#i-arrow-right"></use></svg></button>
+  </div>
+</div>
+
+<script>
+/* Icons for strings built in JS. Single-quoted so the double quotes inside are safe
+   to drop into any innerHTML template literal. */
+const ICON_RIGHT = '<svg class="icon-inline"><use href="#i-arrow-right"></use></svg>';
+const ICON_LEFT  = '<svg class="icon-inline"><use href="#i-arrow-left"></use></svg>';
+
+/* ---------- Panel navigation: keep this array in sync with the panels above ---------- */
+const panelMeta = [
+  {icon:'🏠', label:'Intro'},
+  {icon:'⚖️', label:'Core concept'},
+  {icon:'🔗', label:'Mechanism'},
+  {icon:'🧩', label:'Principles'},
+  {icon:'🎬', label:'Applied'},
+  {icon:'🚀', label:'Beyond'},
+  {icon:'🧠', label:'Quiz'},
+  {icon:'📝', label:'Note'} // standard, not optional -- see SKILL.md section 5
+];
+let currentPanel = 0;
+const tabsEl = document.getElementById('tabs');
+panelMeta.forEach((m,i)=>{
+  const b = document.createElement('button');
+  b.className = 'tab-btn';
+  b.textContent = `${m.icon} ${m.label}`;
+  b.onclick = ()=>goTo(i);
+  tabsEl.appendChild(b);
+});
+function goTo(i){
+  if(i<0 || i>=panelMeta.length) return;
+  currentPanel = i;
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active', +p.dataset.panel===i));
+  document.querySelectorAll('.tab-btn').forEach((b,bi)=>b.classList.toggle('active', bi===i));
+  document.getElementById('progress-fill').style.width = ((i+1)/panelMeta.length*100)+'%';
+  document.getElementById('step-label').textContent = `${i+1} / ${panelMeta.length} - ${panelMeta[i].label}`;
+  document.getElementById('prevBtn').disabled = i===0;
+  document.getElementById('nextBtn').disabled = i===panelMeta.length-1;
+  document.getElementById('panels-wrap').scrollTop = 0;
+}
+document.addEventListener('keydown', e=>{
+  if(e.key==='ArrowRight') goTo(currentPanel+1);
+  if(e.key==='ArrowLeft') goTo(currentPanel-1);
+});
+goTo(0);
+
+/* ---------- Starfield ---------- */
+const starsCanvas = document.getElementById('stars'), sctx = starsCanvas.getContext('2d');
+let stars = [];
+function resizeStars(){
+  starsCanvas.width = window.innerWidth; starsCanvas.height = window.innerHeight;
+  stars = [];
+  const n = Math.floor((starsCanvas.width*starsCanvas.height)/22000);
+  for(let i=0;i<n;i++) stars.push({
+    x:Math.random()*starsCanvas.width, y:Math.random()*starsCanvas.height,
+    r:Math.random()*1.3+0.3, vy:Math.random()*0.12+0.03, a:Math.random()*0.5+0.15});
+}
+function drawStars(){
+  sctx.clearRect(0,0,starsCanvas.width,starsCanvas.height);
+  for(const s of stars){
+    sctx.beginPath(); sctx.arc(s.x,s.y,s.r,0,Math.PI*2);
+    sctx.fillStyle = `rgba(139,180,246,${s.a})`; sctx.fill();
+    s.y += s.vy; if(s.y > starsCanvas.height) s.y = 0;
+  }
+  requestAnimationFrame(drawStars);
+}
+window.addEventListener('resize', resizeStars); resizeStars(); drawStars();
+
+/* ---------- Easter egg ---------- */
+const jokes = ["Replace these with jokes in the lesson's voice.","One more joke."];
+document.getElementById('joke-emoji').addEventListener('click', ()=>{
+  const toast = document.getElementById('joke-toast');
+  toast.textContent = jokes[Math.floor(Math.random()*jokes.length)];
+  toast.classList.add('show');
+  clearTimeout(window._jokeTimer);
+  window._jokeTimer = setTimeout(()=>toast.classList.remove('show'), 3200);
+});
+
+/* ---------- Segmented toggle ---------- */
+let vsSideB = false;
+function toggleVS(){
+  vsSideB = !vsSideB;
+  document.getElementById('vs-switch').classList.toggle('side-b-mode', vsSideB);
+  document.getElementById('vs-knob').textContent = vsSideB ? '🧭 Side B' : '📖 Side A';
+  document.getElementById('vs-detail').innerHTML = vsSideB
+    ? `🧭 <b>Side B example:</b> ...`
+    : `📖 <b>Side A example:</b> step one ${ICON_RIGHT} step two ${ICON_RIGHT} step three`;
+}
+
+/* ---------- Example Simulation ----------
+   Scripted and client-side on purpose: it teaches the shape of the mechanism
+   without needing a key, a network, or anything that can break later. */
+const logEl = document.getElementById('sim-log');
+function pushLog(cls, html, delay){
+  return new Promise(resolve=>setTimeout(()=>{
+    const div = document.createElement('div');
+    div.className = 'log-bubble ' + cls;
+    div.innerHTML = html;
+    logEl.appendChild(div);
+    logEl.scrollTop = logEl.scrollHeight;
+    resolve(div);
+  }, delay));
+}
+const thinking = t => `💭 <i>${t}</i> <span class="dots"><span>.</span><span>.</span><span>.</span></span>`;
+const callBadge = '<span class="badge-tool">CALL</span>';
+const resultBadge = '<span class="badge-tool" style="background:var(--good)">RESULT</span>';
+
+async function runScenario(name){
+  logEl.innerHTML = '';
+  if(name === 'simple'){
+    await pushLog('log-user', '👤 "The simple question"', 0);
+    await pushLog('log-thinking', thinking(`Only one piece needed ${ICON_RIGHT} single call`), 500);
+    await pushLog('log-call', `${callBadge} piece_one()`, 900);
+    await pushLog('log-result', `${resultBadge} "value"`, 800);
+    await pushLog('log-final', '🤖 The answer.', 700);
+  }
+  if(name === 'chained'){
+    await pushLog('log-user', '👤 "The question needing two steps"', 0);
+    await pushLog('log-thinking', thinking(`Need the first result before the second ${ICON_RIGHT} chain of 2`), 500);
+    await pushLog('log-call', `${callBadge} piece_one()`, 900);
+    await pushLog('log-result', `${resultBadge} "value"`, 700);
+    await pushLog('log-call', `${callBadge} piece_two("value")`, 900);
+    await pushLog('log-result', `${resultBadge} "second value"`, 700);
+    await pushLog('log-final', '🤖 The answer, built from both.', 700);
+  }
+  if(name === 'askback'){
+    // A branch the reader completes: more memorable than describing it.
+    await pushLog('log-user', '👤 "The question missing a detail"', 0);
+    await pushLog('log-thinking', thinking(`Missing input ${ICON_RIGHT} ask instead of guessing`), 600);
+    await pushLog('log-ask', `❓ <b>"What is the missing detail?"</b>
+      <div class="ask-reply-row">
+        <input id="askback-input" value="answer"/>
+        <button onclick="continueAskback()">Reply</button>
+      </div>`, 700);
+  }
+}
+function continueAskback(){
+  const value = document.getElementById('askback-input').value;
+  document.getElementById('askback-input').closest('.log-bubble').querySelector('.ask-reply-row')
+    .innerHTML = `<i style="color:var(--muted)">Replied: ${value}</i>`;
+  (async ()=>{
+    await pushLog('log-call', `${callBadge} piece_two("${value}")`, 400);
+    await pushLog('log-result', `${resultBadge} "computed"`, 700);
+    await pushLog('log-final', '🤖 The answer, now that it had what it needed.', 700);
+  })();
+}
+function runFreeText(){
+  const input = document.getElementById('sim-free-input');
+  const text = input.value.trim().toLowerCase();
+  input.value = '';
+  if(!text) return;
+  if(text.includes('keyword-a')) return runScenario('chained');
+  if(text.includes('keyword-b')) return runScenario('askback');
+  logEl.innerHTML = '';
+  pushLog('log-thinking', `🤔 Not recognised - try one of the preset buttons above.`, 0);
+}
+
+/* ---------- Reveal cards ---------- */
+function toggleCombo(btn){
+  const steps = btn.nextElementSibling;
+  steps.classList.toggle('show');
+  btn.textContent = steps.classList.contains('show') ? 'Hide ☝️' : 'Show how 👇';
+}
+
+/* ---------- Branching flow ---------- */
+const setNode = id => {
+  document.querySelectorAll('.flow-node').forEach(n=>n.classList.remove('active'));
+  if(id) document.getElementById(id).classList.add('active');
+};
+const flowLog = h => document.getElementById('flow-log').innerHTML = h;
+const flowActions = h => document.getElementById('flow-actions').innerHTML = h;
+function flowStart(){
+  setNode('node-1'); flowActions('');
+  flowLog('⏳ <span class="dots"><span>.</span><span>.</span><span>.</span></span> Running step_one...');
+  setTimeout(()=>{
+    setNode('node-2');
+    flowLog('🖼️ <b>Ready.</b> It pauses here for your call before spending more effort.');
+    flowActions(`<button onclick="flowApprove()">✅ Approve</button>
+      <button class="secondary" onclick="flowStart()">🔁 Redo</button>`);
+  }, 1100);
+}
+function flowApprove(){
+  setNode('node-3'); flowActions('');
+  flowLog('🔊 Approved - running step_two...');
+  setTimeout(()=>{
+    setNode('node-4');
+    flowLog('🎉 <b>Done.</b> Note it only stopped to ask once - the rest ran straight through.');
+    flowActions('<button onclick="flowStart()">🔄 Run again</button>');
+  }, 1200);
+}
+
+/* ---------- Quiz ---------- */
+const quizData = [
+  {
+    q: "Question text?",
+    opts: ["Wrong but plausible", "The correct answer", "Wrong", "Wrong"],
+    correct: 1,
+    explain: "Why the right answer is right - this line is where the learning happens."
+  }
+];
+let quizIndex = 0, quizScore = 0;
+function renderQuiz(){
+  const c = document.getElementById('quiz-container');
+  document.getElementById('quiz-result').classList.remove('show');
+  c.style.display = 'block';
+  if(quizIndex >= quizData.length) return showQuizResult();
+  const item = quizData[quizIndex];
+  document.getElementById('quiz-progress').textContent =
+    `Question ${quizIndex+1} / ${quizData.length} - Score: ${quizScore}`;
+  c.innerHTML = `<div class="quiz-card">
+      <div class="quiz-q">${quizIndex+1}. ${item.q}</div>
+      <div class="quiz-opts">
+        ${item.opts.map((o,i)=>`<div class="opt" onclick="answerQuiz(${i})">${o}</div>`).join('')}
+      </div>
+      <div class="quiz-explain" id="quiz-explain">${item.explain}</div>
+    </div>`;
+}
+function answerQuiz(i){
+  const item = quizData[quizIndex];
+  const opts = document.querySelectorAll('.opt');
+  opts.forEach(o=>o.classList.add('disabled'));
+  opts[i].classList.add(i===item.correct ? 'correct' : 'wrong');
+  if(i!==item.correct) opts[item.correct].classList.add('correct');
+  document.getElementById('quiz-explain').classList.add('show');
+  if(i===item.correct) quizScore++;
+  setTimeout(()=>{ quizIndex++; renderQuiz(); }, 1600);
+}
+function showQuizResult(){
+  document.getElementById('quiz-container').style.display='none';
+  document.getElementById('quiz-progress').textContent='';
+  document.getElementById('quiz-result').classList.add('show');
+  const total = quizData.length;
+  let emoji, title, desc;
+  if(quizScore === total){ emoji='🏆'; title='Perfect score!'; desc='You have got this one down.'; fireConfetti(); }
+  else if(quizScore >= total-2){ emoji='🎉'; title='Nice work'; desc=`${quizScore}/${total} - read the explanations on the ones you missed.`; }
+  else { emoji='📚'; title='Worth another pass'; desc=`${quizScore}/${total} - revisit the earlier tabs and try again.`; }
+  document.getElementById('quiz-result-emoji').textContent = emoji;
+  document.getElementById('quiz-result-title').textContent = title;
+  document.getElementById('quiz-result-desc').textContent = desc;
+}
+function resetQuiz(){ quizIndex=0; quizScore=0; renderQuiz(); }
+renderQuiz();
+
+/* ---------- Note tab (see SKILL.md section 5) ----------
+   Standard, not optional. Delete this whole block only if you deleted the Note
+   <section> above -- it looks for #code-block and #raw-notes-src and will throw
+   if they don't exist.
+
+   The hidden text/plain script is the single source of truth: it's what "Copy
+   all" copies (clean Markdown for Notion/Obsidian), and the TS snippet shown on
+   screen is extracted from that same block instead of being retyped, so the two
+   can never drift apart. */
+const COPY_LABEL = '📋 Copy all';
+const CODE_COPY_LABEL = '📋 Copy code';
+const rawNotesText = document.getElementById('raw-notes-src').textContent.trim();
+const tsSnippet = (rawNotesText.match(/```typescript\n([\s\S]*?)```/) || ['', ''])[1].trimEnd();
+
+function escapeHtml(s){
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Small hand-rolled highlighter, not a library: strings/comments matched first
+// so keywords inside them are never mistaken for real keywords.
+function highlightTS(src){
+  const TOKEN = /(\/\/[^\n]*)|("(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|\b(import|from|export|const|let|var|async|function|await|return|if|else|new|while|for|true|false|null|undefined|type|interface|extends|throw|as|in|of|class|satisfies)\b|\b([A-Z]\w+)\b/g;
+  let out = '', last = 0, m;
+  while((m = TOKEN.exec(src))){
+    out += escapeHtml(src.slice(last, m.index));
+    if(m[1]) out += `<span class="tok-com">${escapeHtml(m[1])}</span>`;
+    else if(m[2]) out += `<span class="tok-str">${escapeHtml(m[2])}</span>`;
+    else if(m[3]) out += `<span class="tok-kw">${escapeHtml(m[3])}</span>`;
+    else if(m[4]) out += `<span class="tok-type">${escapeHtml(m[4])}</span>`;
+    last = TOKEN.lastIndex;
+  }
+  out += escapeHtml(src.slice(last));
+  return out;
+}
+document.getElementById('code-block').innerHTML = highlightTS(tsSnippet);
+
+async function copyText(text){
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Clipboard-API permissions are inconsistent when the page is opened from
+    // file:// -- fall back to the old hidden-textarea + execCommand trick.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly','');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+}
+
+function flashButton(btn, ok, idleLabel){
+  btn.classList.toggle('done', ok);
+  btn.classList.toggle('failed', !ok);
+  btn.textContent = ok ? '✅ Copied!' : '⚠️ Blocked - try again';
+  clearTimeout(btn._flashTimer);
+  btn._flashTimer = setTimeout(()=>{
+    btn.classList.remove('done','failed');
+    btn.textContent = idleLabel;
+  }, 2600);
+}
+
+async function copyRawNotes(btn){ flashButton(btn, await copyText(rawNotesText), COPY_LABEL); }
+async function copyCodeSnippet(btn){ flashButton(btn, await copyText(tsSnippet), CODE_COPY_LABEL); }
+
+/* ---------- Confetti ---------- */
+const confettiCanvas = document.getElementById('confetti'), cctx = confettiCanvas.getContext('2d');
+function fireConfetti(){
+  confettiCanvas.width = window.innerWidth; confettiCanvas.height = window.innerHeight;
+  const colors = ['#8b5cf6','#06b6d4','#f472b6','#fbbf24','#34d399'];
+  const pieces = Array.from({length:160}, ()=>({
+    x: Math.random()*confettiCanvas.width, y: -20 - Math.random()*200,
+    w: 6+Math.random()*6, h: 8+Math.random()*10,
+    c: colors[Math.floor(Math.random()*colors.length)],
+    vy: 2+Math.random()*3, vx: -2+Math.random()*4,
+    rot: Math.random()*360, vr: -8+Math.random()*16
+  }));
+  let frames = 0;
+  (function tick(){
+    cctx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height);
+    pieces.forEach(p=>{
+      p.x+=p.vx; p.y+=p.vy; p.rot+=p.vr;
+      cctx.save(); cctx.translate(p.x,p.y); cctx.rotate(p.rot*Math.PI/180);
+      cctx.fillStyle=p.c; cctx.fillRect(-p.w/2,-p.h/2,p.w,p.h); cctx.restore();
+    });
+    if(++frames < 240) requestAnimationFrame(tick);
+    else cctx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height);
+  })();
+}
+</script>
+</body>
+</html>

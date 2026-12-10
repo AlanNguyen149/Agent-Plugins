@@ -1,0 +1,12 @@
+{
+  "name": "agent-plugins",
+  "owner": { "name": "nakmiers" },
+  "metadata": { "description": "Personal Claude Code skills by nakmiers" },
+  "plugins": [
+    {
+      "name": "nakmiers-skills",
+      "source": "./plugins/nakmiers-skills",
+      "description": "Personal skills: clean-sessions, restore-sessions, skill-sync, my-styles, lessonify"
+    }
+  ]
+}
