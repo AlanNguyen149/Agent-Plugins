@@ -6,10 +6,10 @@ Personal Claude Code plugin marketplace.
 
 ```bash
 claude plugin marketplace add <github-user>/agent-plugins
-claude plugin install nakmiers-skills@agent-plugins
+claude plugin install alan@agent-plugins
 ```
 
-## Plugin: nakmiers-skills
+## Plugin: alan
 
 | Skill | Purpose |
 |---|---|

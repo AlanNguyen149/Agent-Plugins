@@ -4,8 +4,8 @@
   "metadata": { "description": "Personal Claude Code skills by nakmiers" },
   "plugins": [
     {
-      "name": "nakmiers-skills",
-      "source": "./plugins/nakmiers-skills",
+      "name": "alan",
+      "source": "./plugins/alan",
       "description": "Personal skills: clean-sessions, restore-sessions, skill-sync, my-styles, lessonify"
     }
   ]
