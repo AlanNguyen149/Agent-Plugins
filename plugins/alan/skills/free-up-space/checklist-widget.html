@@ -1,0 +1,90 @@
+<h2 class="sr-only">Danh sách các mục có thể dọn để giải phóng dung lượng đĩa</h2>
+<style>
+.g{margin:0 0 1.25rem}
+.gh{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px}
+.gh b{font-weight:500;font-size:14px}
+.gh span{font-size:12px;color:var(--text-secondary)}
+.r{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border:0.5px solid var(--border);border-radius:var(--radius);margin:0 0 6px;cursor:pointer;background:var(--surface-2)}
+.r:hover{border-color:var(--border-strong)}
+.r input{margin-top:3px;flex:none}
+.r .t{flex:1;min-width:0}
+.r .n{font-size:14px;font-weight:500}
+.r .d{font-size:12px;color:var(--text-secondary);line-height:1.5}
+.r .s{font-size:14px;font-weight:500;white-space:nowrap}
+.pill{font-size:11px;padding:1px 7px;border-radius:var(--radius);margin-left:6px;font-weight:400}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--bg-neutral);border-radius:var(--radius)}
+.bar .tot{flex:1;font-size:14px;min-width:160px}
+#err{font-size:13px;color:var(--text-danger);margin:8px 0 0;min-height:18px}
+</style>
+<div id="cards" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 1.25rem"></div>
+<div id="groups"></div>
+<div class="bar">
+<div class="tot">Đã chọn: <b id="cnt" style="font-weight:500">0 mục</b>, giải phóng khoảng <b id="sum" style="font-weight:500">0 GB</b></div>
+<button type="button" id="go">Gửi lựa chọn cho Claude ↗</button>
+</div>
+<div id="err" role="alert"></div>
+<script>
+var DATA = __DATA__;
+var GROUPS = {
+  A: ['A. An toàn, tự tạo lại khi cần', 'ok', 'an toàn'],
+  B: ['B. Dọn được, nhưng sẽ mất công làm lại hoặc tải lại', 'wn', 'tải lại'],
+  C: ['C. Dữ liệu của bạn, Claude không tự quyết', 'dg', 'dữ liệu của bạn']
+};
+var PILL = {ok: 'var(--bg-success);color:var(--text-success)', wn: 'var(--bg-warning);color:var(--text-warning)', dg: 'var(--bg-danger);color:var(--text-danger)'};
+function el(tag, css, text) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; }
+function card(label, value) {
+  var c = el('div', 'background:var(--bg-neutral);border-radius:var(--radius);padding:12px');
+  c.appendChild(el('div', 'font-size:12px;color:var(--text-secondary)', label));
+  c.appendChild(el('div', 'font-size:22px;font-weight:500', value));
+  document.getElementById('cards').appendChild(c);
+}
+card('Ổ gốc /', DATA.disk.used_gb + 'G / ' + DATA.disk.size_gb + 'G');
+card('Còn trống', DATA.disk.free_gb + 'G (' + DATA.disk.pct + '% đầy)');
+card('Đã quét', DATA.items.length + ' mục');
+var boxes = [];
+['A', 'B', 'C'].forEach(function (g) {
+  var items = DATA.items.filter(function (i) { return i.group === g; });
+  if (!items.length) return;
+  var wrap = el('div'); wrap.className = 'g'; wrap.dataset.g = g;
+  var head = el('div'); head.className = 'gh';
+  head.appendChild(el('b', '', GROUPS[g][0]));
+  if (g === 'A') {
+    var all = el('button', 'font-size:12px;padding:3px 10px;height:auto', 'Chọn cả nhóm A'); all.type = 'button';
+    all.addEventListener('click', function () {
+      var ins = boxes.filter(function (b) { return b.dataset.g === 'A'; });
+      var every = ins.every(function (i) { return i.checked; });
+      ins.forEach(function (i) { i.checked = !every; });
+      all.textContent = every ? 'Chọn cả nhóm A' : 'Bỏ chọn nhóm A'; upd();
+    });
+    head.appendChild(all);
+  }
+  wrap.appendChild(head);
+  items.forEach(function (it) {
+    var row = el('label'); row.className = 'r';
+    var cb = el('input'); cb.type = 'checkbox'; cb.dataset.id = it.id; cb.dataset.gb = it.size_gb; cb.dataset.g = g;
+    cb.addEventListener('change', upd); boxes.push(cb);
+    var t = el('div'); t.className = 't';
+    var n = el('div'); n.className = 'n'; n.appendChild(document.createTextNode(it.name));
+    var p = el('span', 'background:' + PILL[GROUPS[g][1]], it.pill || GROUPS[g][2]); p.className = 'pill'; n.appendChild(p);
+    var d = el('div'); d.className = 'd';
+    d.textContent = it.desc + (it.warn ? ' [' + it.warn + ']' : '');
+    t.appendChild(n); t.appendChild(d);
+    var s = el('div'); s.className = 's'; s.textContent = it.size_gb >= 1 ? it.size_gb + 'G' : Math.round(it.size_gb * 1024) + 'M';
+    row.appendChild(cb); row.appendChild(t); row.appendChild(s); wrap.appendChild(row);
+  });
+  document.getElementById('groups').appendChild(wrap);
+});
+function upd() {
+  var s = 0, c = 0;
+  boxes.forEach(function (b) { if (b.checked) { s += parseFloat(b.dataset.gb); c++; } });
+  document.getElementById('cnt').textContent = c + ' mục';
+  document.getElementById('sum').textContent = (Math.round(s * 10) / 10) + ' GB';
+  document.getElementById('err').textContent = '';
+}
+document.getElementById('go').addEventListener('click', function () {
+  var sel = boxes.filter(function (b) { return b.checked; });
+  if (!sel.length) { document.getElementById('err').textContent = 'Hãy tick ít nhất một mục trước khi gửi'; return; }
+  var ids = sel.map(function (b) { return b.dataset.id; }).join(', ');
+  sendPrompt('Hãy dọn các mục tôi đã chọn: ' + ids + ' (ước tính ' + document.getElementById('sum').textContent + '). Làm theo thứ tự an toàn, báo lại dung lượng trước và sau.');
+});
+</script>

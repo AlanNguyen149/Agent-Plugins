@@ -18,5 +18,7 @@ claude plugin install alan@agent-plugins
 | skill-sync | Mirror ~/.codex/skills into ~/.claude/skills |
 | my-styles | Apply personal conventions to new Next.js / Expo projects |
 | lessonify | Turn course material into an interactive HTML lesson |
+| free-up-space | Scan disk, show a tick-box list, clean only the ticked caches and report before/after |
 
 Note: clean-sessions deletes data irreversibly and, by its standing rule, runs without asking.
+free-up-space never deletes without a tick, and keeps trash and Docker behind an extra confirmation.
