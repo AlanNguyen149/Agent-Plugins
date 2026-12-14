@@ -19,6 +19,7 @@ claude plugin install alan@agent-plugins
 | my-styles | Apply personal conventions to new Next.js / Expo projects |
 | lessonify | Turn course material into an interactive HTML lesson |
 | free-up-space | Scan disk, show a tick-box list, clean only the ticked caches and report before/after |
+| my-rules | Apply, update or remove the owner's agent rules (CLAUDE.md / AGENTS.md) and a few Claude/Codex settings; idempotent and reversible |
 
 Note: clean-sessions deletes data irreversibly and, by its standing rule, runs without asking.
 free-up-space never deletes without a tick, and keeps trash and Docker behind an extra confirmation.

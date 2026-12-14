@@ -1,0 +1,23 @@
+{
+  "id": "claude-settings",
+  "code": "D1",
+  "title": "Claude settings: model, effort, theme, notifications",
+  "order": 900,
+  "kind": "claude-settings",
+  "file": "~/.claude/settings.json",
+  "set": {
+    "model": "opus",
+    "effortLevel": "high",
+    "theme": "dark",
+    "inputNeededNotifEnabled": false,
+    "remoteControlAtStartup": false,
+    "modelSettings": {
+      "claude-opus-5-5": { "effortLevel": "high", "autoCompactWindow": 1000000 },
+      "claude-opus-5": { "effortLevel": "high" },
+      "claude-fable-5-2": { "effortLevel": "high" },
+      "claude-sonnet-5-5": { "effortLevel": "medium", "autoCompactWindow": 1000000 },
+      "claude-sonnet-5": { "effortLevel": "high" }
+    }
+  },
+  "never_touch": ["agentPushNotifEnabled", "skipDangerousModePermissionPrompt", "permissions", "hooks", "env"]
+}

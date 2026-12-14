@@ -1,0 +1,13 @@
+{
+  "id": "codex-config",
+  "code": "D4",
+  "title": "Codex config: model, reasoning effort, context window",
+  "order": 910,
+  "kind": "codex-config",
+  "file": "~/.codex/config.toml",
+  "set": {
+    "model": "gpt-6.1-terra",
+    "model_reasoning_effort": "high",
+    "model_context_window": 872000
+  }
+}
