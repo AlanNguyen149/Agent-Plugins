@@ -4,7 +4,7 @@ code: A7
 title: Machine resource guard
 order: 70
 targets: claude codex
-detect: Machine resource guard
+detect: ^#{1,6}\s+Machine resource guard
 ---
 ### Machine resource guard (ABSOLUTE RULE, every session)
 
@@ -31,21 +31,21 @@ browser and IDE also need room.
 :::
 - **Hard limits** (count your own work plus everything already running):
   - RAM: start only if available memory >= {{RAM_START}} GiB, and keep >= {{RAM_KEEP}} GiB
-    available while running. Swap used > {{SWAP_STOP}} GiB
+    available while running. **No swap limit** (owner decision): use all of the swap if
+    needed, never pause, stop or ask the owner to clear swap because of how much is used.
 ::: linux
-    or memory PSI `some avg10` > 10
+    Memory PSI `some avg10` > 10 means stop adding work.
 :::
 ::: macos
-    or `memory_pressure` reporting warn/critical
+    `memory_pressure` reporting warn/critical means stop adding work.
 :::
-    means stop adding work.
   - CPU: at most {{WORKERS}} parallel workers/threads (`-j{{WORKERS}}`, `--workers`,
     `ffmpeg -threads {{WORKERS}}`). Load average (1 min) > {{LOAD_MAX}} means wait before
     starting more.
 ::: nvidia
   - GPU: VRAM used <= {{VRAM_MAX}} GiB, one GPU-heavy job at a time. No GPU temperature
     limit for renders (owner decision): run the GPU at full power and let its own
-    hardware throttling protect it. The RAM, swap, load and VRAM limits stay absolute.
+    hardware throttling protect it. The RAM, load and VRAM limits stay absolute.
 :::
 ::: nonvidia
   - GPU: one GPU-heavy job at a time.

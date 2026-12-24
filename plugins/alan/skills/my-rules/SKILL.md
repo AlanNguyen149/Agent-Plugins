@@ -73,7 +73,9 @@ which codes they want; suggest `all`.
    out. Use `--allow-duplicate` only if the owner asks for both.
 2. Run `apply <codes> --dry-run`, summarize the change in a few lines (rules added,
    settings keys changed, files touched), then run `apply <codes>`.
-3. A7 numbers come from `measure` (RAM, threads, swap, NVIDIA VRAM). If the owner wants
+3. A7 numbers come from `measure` (RAM, threads, swap, NVIDIA VRAM): start at 15% RAM
+   free, workers 75% of threads, load 80% of threads, VRAM 90%, `MemoryMax` 75% of RAM,
+   no swap limit. If the owner wants
    different limits, apply with `--set RAM_START=4 --set WORKERS=8` (keys as in
    `measure`); overrides are remembered.
 
