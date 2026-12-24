@@ -52,7 +52,9 @@ const roundEven = (value: number): number => {
   return value - floor === 0.5 ? floor + (floor % 2) : Math.round(value)
 }
 
-const roundTenth = (value: number): number => Number(value.toFixed(1))
+// One decimal. A true tie in binary ends in .25 or .75; toFixed is right for the rest.
+const roundTenth = (value: number): number =>
+  Math.abs(value * 4) % 2 === 1 ? roundEven(value * 10) / 10 : Number(value.toFixed(1))
 
 export const limitsOf = (machine: Hardware, profile: ProfileName): Limits => {
   const share = PROFILES[profile]

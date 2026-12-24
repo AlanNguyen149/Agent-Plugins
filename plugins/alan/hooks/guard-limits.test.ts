@@ -31,4 +31,6 @@ test('a 32 GiB desktop gets more room', async () => {
 test('a tie rounds to even, as Python does', async () => {
   // 15 threads at 70% is 10.5: Python answers 10.
   expect(limitsOf({ ramGiB: 16, threads: 15, vramGiB: 0 }, 'mine').workers).toBe(10)
+  // A fifth of 36.25 GiB is 7.25: Python answers 7.2.
+  expect(limitsOf({ ramGiB: 36.25, threads: 16, vramGiB: 0 }, 'mine').startGiB).toBe(7.2)
 })
