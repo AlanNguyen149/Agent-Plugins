@@ -1,51 +1,17 @@
 import type { Register, ThemeSetArgs } from 'claude-code'
 
-import { makeColors } from './make-colors.js'
+import { COLORS } from './colors.js'
 import { drawWallpaper, seedOf } from './wallpaper.js'
 
 // alan-theme for the desktop and mobile apps: Monokai with AnphaShop's turquoise
 // as the accent. The terminal uses themes/alan-theme.json.
-const { theme } = makeColors({
-  label: 'alan-theme',
-  only: 'dark',
-  roles: {
-    accent: '#01dbe5',
-    danger: '#f92672',
-    success: '#a6e22e',
-    warning: '#e6db74',
-    pro: '#ae81ff',
-  },
-  dark: {
-    gray: {
-      anchors: {
-        'surface-0': '#272822',
-        'surface-1': '#2b2c26',
-        'surface-2': '#2f302a',
-        'surface-3': '#33342d',
-        'text-primary': '#f8f8f2',
-        'text-secondary': '#d6d6c8',
-        'text-muted': '#aba891',
-      },
-      // The sidebar, a step darker than the chat.
-      stops: { 890: '#1f201b' },
-    },
-  },
-  codeTheme: { dark: 'monokai' },
-})
-
-// Turquoise on the parts that carry context: the person's bubble, headings, tool rows.
-theme.inputs.dark = {
-  ...theme.inputs.dark,
-  'bg-user-message': '#163f44',
-  'text-user-message': '#f2feff',
-}
 
 // The wallpaper: the owner's project logos. Nothing in it moves, so it costs one
 // drawing and then nothing.
 const SCENE = 'logos'
 
 const LOOK: ThemeSetArgs = {
-  colors: theme,
+  colors: COLORS,
   // Clear glass: no tint, and no blur, which is the one part that costs anything while
   // the chat scrolls. (`glass: false` would bring back a solid band by the input.)
   backdrop: { scene: SCENE, glass: { blur: 0, tint: '#2b2c26', opacity: 0 } },
