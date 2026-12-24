@@ -4,7 +4,7 @@ const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
 
 // Each hook here stands for the engine.
 const engine = (on: any, stored: Record<string, unknown>, calls: string[]) => {
-  on('command.register', () => ({ value: { command: 'monokai' } }))
+  on('command.register', () => ({ value: { command: 'alan-theme' } }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('store.get', (_: unknown, e: any) => ({ value: stored[e.key] }))
   on('store.set', (_: unknown, e: any) => {
@@ -30,22 +30,22 @@ test('the theme is set when a session starts', async ($, on) => {
   expect(calls.join()).toBe('set')
 })
 
-test('/monokai turns it off, then on again', async ($, on) => {
+test('/alan-theme turns it off, then on again', async ($, on) => {
   const calls: string[] = []
   const stored: Record<string, unknown> = {}
   engine(on, stored, calls)
 
   await $.session.start(START)
-  await $.command.run({ command: 'monokai', args: '' } as any)
-  await $.command.run({ command: 'monokai', args: '' } as any)
+  await $.command.run({ command: 'alan-theme', args: '' } as any)
+  await $.command.run({ command: 'alan-theme', args: '' } as any)
 
   expect(calls.join()).toBe('set,clear,set')
-  expect(stored.isMonokaiOff).toBe(false)
+  expect(stored.isAlanThemeOff).toBe(false)
 })
 
 test('a session starts without it once turned off', async ($, on) => {
   const calls: string[] = []
-  engine(on, { isMonokaiOff: true }, calls)
+  engine(on, { isAlanThemeOff: true }, calls)
 
   await $.session.start(START)
 

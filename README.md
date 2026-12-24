@@ -24,7 +24,9 @@ claude plugin install alan@agent-plugins
 Note: clean-sessions deletes data irreversibly and, by its standing rule, runs without asking.
 free-up-space never deletes without a tick, and keeps trash and Docker behind an extra confirmation.
 
-### Theme: Monokai
+### Theme: alan-theme
 
-- Desktop and mobile app: applied automatically by the mod in `hooks/`. Run `/monokai` to turn it off or on.
-- Terminal: run `/theme` and pick Monokai (from `themes/monokai.json`).
+Monokai with AnphaShop's turquoise as the accent.
+
+- Desktop and mobile app: applied automatically by the mod in `hooks/`. Run `/alan-theme` to turn it off or on.
+- Terminal: run `/theme` and pick alan-theme (from `themes/alan-theme.json`). The window background is the terminal's own.

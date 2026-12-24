@@ -1,9 +1,9 @@
 {
-  "name": "Monokai",
+  "name": "alan-theme",
   "base": "dark",
   "overrides": {
-    "claude": "#fd971f",
-    "claudeShimmer": "#ffb454",
+    "claude": "#01dbe5",
+    "claudeShimmer": "#9af4f8",
     "text": "#f8f8f2",
     "inactive": "#a6a28c",
     "subtle": "#75715e",
@@ -23,7 +23,7 @@
     "diffRemoved": "#5c2136",
     "diffAddedWord": "#5f7f1f",
     "diffRemovedWord": "#8f2a4c",
-    "userMessageBackground": "#3e3d32",
-    "selectionBg": "#49483e"
+    "userMessageBackground": "#2b403e",
+    "selectionBg": "#2f5254"
   }
 }

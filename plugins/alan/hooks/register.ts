@@ -2,12 +2,13 @@ import type { Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 
-// Monokai for the desktop and mobile apps. The terminal uses themes/monokai.json.
+// alan-theme for the desktop and mobile apps: Monokai with AnphaShop's turquoise
+// as the accent. The terminal uses themes/alan-theme.json.
 const { theme } = makeColors({
-  label: 'Monokai',
+  label: 'alan-theme',
   only: 'dark',
   roles: {
-    accent: '#fd971f',
+    accent: '#01dbe5',
     danger: '#f92672',
     success: '#a6e22e',
     warning: '#e6db74',
@@ -34,30 +35,30 @@ const LOOK: ThemeSetArgs = { colors: theme }
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
-      name: 'monokai',
-      description: 'Turn the Monokai theme on or off',
+      name: 'alan-theme',
+      description: 'Turn alan-theme on or off',
     })
 
-    if ((await $.store.get('isMonokaiOff')) !== true) {
+    if ((await $.store.get('isAlanThemeOff')) !== true) {
       await $.theme.set(LOOK)
     }
 
     return next(e)
   })
 
-  on('command.run', { command: 'monokai' }, async $ => {
-    const wasOff = (await $.store.get('isMonokaiOff')) === true
+  on('command.run', { command: 'alan-theme' }, async $ => {
+    const wasOff = (await $.store.get('isAlanThemeOff')) === true
 
-    await $.store.set('isMonokaiOff', !wasOff)
+    await $.store.set('isAlanThemeOff', !wasOff)
 
     if (wasOff) {
       await $.theme.set(LOOK)
 
-      return { text: 'Monokai theme on.' }
+      return { text: 'alan-theme on (desktop and mobile). In a terminal, pick it in /theme.' }
     }
 
     await $.theme.clear()
 
-    return { text: 'Monokai theme off.' }
+    return { text: 'alan-theme off (desktop and mobile).' }
   })
 }
