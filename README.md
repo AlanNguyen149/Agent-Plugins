@@ -28,7 +28,7 @@ free-up-space never deletes without a tick, and keeps trash and Docker behind an
 
 Monokai with AnphaShop's turquoise as the accent.
 
-Behind the chat lies a still wallpaper of the owner's project logos, redrawn as outlines, the same in every session. `node tools/theme/build.mjs` redraws it and the colors.
+Behind the chat lies a still wallpaper of the owner's project logos, redrawn as outlines, strewn anew each time the desktop app is opened and the same in every session until it is closed (on Linux; elsewhere always the same). `node tools/theme/build.mjs` works out the colors again.
 
-- Desktop and mobile app: applied automatically by the mod in `hooks/`. Run `/alan-theme` to turn it off or on.
+- Desktop and mobile app: applied automatically by the mod in `hooks/`. Run `/alan-theme` to turn it off or on, or `/alan-theme background` for the wallpaper alone.
 - Terminal: run `/theme` and pick alan-theme (from `themes/alan-theme.json`). The window background is the terminal's own.

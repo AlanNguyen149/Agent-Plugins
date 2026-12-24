@@ -1,20 +1,18 @@
-import type { Register, ThemeSetArgs } from 'claude-code'
+import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
+import { appLaunch } from './app-launch.js'
 import { COLORS } from './colors.js'
-import { WALLPAPER } from './wallpaper.js'
+import { drawWallpaper, seedOf } from './wallpaper.js'
 
 // alan-theme for the desktop and mobile apps: Monokai with AnphaShop's turquoise
 // as the accent. The terminal uses themes/alan-theme.json.
 
-// The wallpaper: the owner's project logos, the same in every session and drawn
-// beforehand by tools/theme/build.mjs.
+// The wallpaper: the owner's project logos, strewn anew each time the app is opened
+// and the same in every session until it is closed.
 const SCENE = 'logos'
 
 const LOOK: ThemeSetArgs = {
   colors: COLORS,
-  // Clear glass: no tint, and no blur, which is the one part that costs anything while
-  // the chat scrolls. (`glass: false` would bring back a solid band by the input.)
-  backdrop: { scene: SCENE, glass: { blur: 0, tint: '#2b2c26', opacity: 0 } },
   style: {
     Heading: { color: '#3fe8f0' },
     UserMessage: {
@@ -42,36 +40,86 @@ const LOOK: ThemeSetArgs = {
   },
 }
 
+const LOOK_WITH_WALLPAPER: ThemeSetArgs = {
+  ...LOOK,
+  // Clear glass: no tint, and no blur, which is the one part that costs anything while
+  // the chat scrolls. (`glass: false` would bring back a solid band by the input.)
+  backdrop: { scene: SCENE, glass: { blur: 0, tint: '#2b2c26', opacity: 0 } },
+}
+
+let drawing: Promise<string> | undefined
+
+// Worked out once a session, in about 45 ms.
+function wallpaper($: EngineInterface) {
+  drawing ??= appLaunch($).then(launch => drawWallpaper(seedOf(launch)))
+
+  return drawing
+}
+
+// What the person turned off, kept across sessions.
+async function readSwitches($: EngineInterface) {
+  const [isThemeOff, isWallpaperOff] = await Promise.all([
+    $.store.get('isAlanThemeOff'),
+    $.store.get('isAlanWallpaperOff'),
+  ])
+
+  return { isThemeOff: isThemeOff === true, isWallpaperOff: isWallpaperOff === true }
+}
+
+const lookOf = (isWallpaperOff: boolean) => (isWallpaperOff ? LOOK : LOOK_WITH_WALLPAPER)
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // The look goes first: until it is set, the app shows its own colors.
-    if ((await $.store.get('isAlanThemeOff')) !== true) {
-      await $.theme.set(LOOK)
+    const { isThemeOff, isWallpaperOff } = await readSwitches($)
+
+    if (!isThemeOff) {
+      await $.theme.set(lookOf(isWallpaperOff))
     }
     await $.command.register({
       name: 'alan-theme',
-      description: 'Turn alan-theme on or off',
+      description: 'Turn alan-theme on or off, or only its wallpaper with "background"',
+      argumentHint: '[background]',
     })
 
     return next(e)
   })
 
-  on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
+  on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.scene !== SCENE) {
       return next(e)
     }
     const { Svg } = $.ui.resolve(e)
 
-    return <Svg source={WALLPAPER} alt="Project logos on a dark ground" />
+    return <Svg source={await wallpaper($)} alt="Project logos on a dark ground" />
   })
 
-  on('command.run', { command: 'alan-theme' }, async $ => {
-    const wasOff = (await $.store.get('isAlanThemeOff')) === true
+  on('command.run', { command: 'alan-theme' }, async ($, e) => {
+    const { isThemeOff, isWallpaperOff } = await readSwitches($)
+    const word = e.args.trim().toLowerCase()
 
-    await $.store.set('isAlanThemeOff', !wasOff)
+    if (word === 'background') {
+      await $.store.set('isAlanWallpaperOff', !isWallpaperOff)
 
-    if (wasOff) {
-      await $.theme.set(LOOK)
+      if (!isThemeOff) {
+        await $.theme.set(lookOf(!isWallpaperOff))
+      }
+      const state = isWallpaperOff ? 'on' : 'off'
+
+      return {
+        text: isThemeOff
+          ? `Wallpaper ${state}, for when alan-theme is on again.`
+          : `Wallpaper ${state}. Colors and message panes stay.`,
+      }
+    }
+    if (word !== '') {
+      return { text: 'Use /alan-theme for the whole theme, or /alan-theme background for the wallpaper alone.' }
+    }
+
+    await $.store.set('isAlanThemeOff', !isThemeOff)
+
+    if (isThemeOff) {
+      await $.theme.set(lookOf(isWallpaperOff))
 
       return { text: 'alan-theme on (desktop and mobile). In a terminal, pick it in /theme.' }
     }

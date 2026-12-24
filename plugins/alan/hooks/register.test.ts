@@ -11,8 +11,8 @@ const engine = (on: any, stored: Record<string, unknown>, calls: string[]) => {
     stored[e.key] = e.value
     return { value: undefined }
   })
-  on('theme.set', () => {
-    calls.push('set')
+  on('theme.set', (_: unknown, e: any) => {
+    calls.push(e.backdrop ? 'set' : 'set plain')
     return { value: { isDrawn: true } }
   })
   on('theme.clear', () => {
@@ -68,4 +68,53 @@ test('the look is set before anything else a session starts', async ($, on) => {
   await $.session.start(START)
 
   expect(order.slice(0, 2).join()).toBe('look,alan-theme')
+})
+
+test('/alan-theme background turns the wallpaper alone off, then on again', async ($, on) => {
+  const calls: string[] = []
+  const stored: Record<string, unknown> = {}
+  engine(on, stored, calls)
+
+  await $.session.start(START)
+  await $.command.run({ command: 'alan-theme', args: 'background' } as any)
+  await $.command.run({ command: 'alan-theme', args: ' Background ' } as any)
+
+  expect(calls.join()).toBe('set,set plain,set')
+  expect(stored.isAlanWallpaperOff).toBe(false)
+  expect(stored.isAlanThemeOff).toBe(undefined)
+})
+
+test('the wallpaper stays off in the next session, and when the theme comes back', async ($, on) => {
+  const calls: string[] = []
+  engine(on, { isAlanWallpaperOff: true }, calls)
+
+  await $.session.start(START)
+  await $.command.run({ command: 'alan-theme', args: '' } as any)
+  await $.command.run({ command: 'alan-theme', args: '' } as any)
+
+  expect(calls.join()).toBe('set plain,clear,set plain')
+})
+
+test('the wallpaper switch does not bring back a theme that is off', async ($, on) => {
+  const calls: string[] = []
+  const stored: Record<string, unknown> = { isAlanThemeOff: true }
+  engine(on, stored, calls)
+
+  await $.session.start(START)
+  await $.command.run({ command: 'alan-theme', args: 'background' } as any)
+
+  expect(calls.length).toBe(0)
+  expect(stored.isAlanWallpaperOff).toBe(true)
+})
+
+test('an unknown word changes nothing', async ($, on) => {
+  const calls: string[] = []
+  const stored: Record<string, unknown> = {}
+  engine(on, stored, calls)
+
+  await $.session.start(START)
+  await $.command.run({ command: 'alan-theme', args: 'bakground' } as any)
+
+  expect(calls.join()).toBe('set')
+  expect(Object.keys(stored).length).toBe(0)
 })

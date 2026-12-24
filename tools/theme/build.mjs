@@ -1,14 +1,9 @@
-// Works out alan-theme's colors and draws its wallpaper once, and writes both to the
-// mod as plain data, so a session has nothing to compute as it opens. Change a color,
-// or ARRANGEMENT for another scatter of the logos, then run:
+// Works out alan-theme's colors and writes them to the mod as plain data, so a session
+// has nothing to compute as it opens. Change a color, then run:
 //   node tools/theme/build.mjs
 import { writeFileSync } from 'node:fs'
 
 import { makeColors } from './make-colors.js'
-import { drawWallpaper, seedOf } from './wallpaper.ts'
-
-// Any words: other words strew the logos another way.
-const ARRANGEMENT = '3980607b-b271-42cb-988c-a738232025bf'
 
 const { theme, problems } = makeColors({
   label: 'alan-theme',
@@ -56,7 +51,6 @@ const write = (name, text) =>
     new URL(`../../plugins/alan/hooks/${name}`, import.meta.url),
     `// Written by tools/theme/build.mjs. Change it there, not here.\n${text}\n`,
   )
-const wallpaper = drawWallpaper(seedOf(ARRANGEMENT))
 
 write(
   'colors.ts',
@@ -64,5 +58,4 @@ write(
 
 export const COLORS: ThemeColors = ${JSON.stringify(theme, null, 2)}`,
 )
-write('wallpaper.ts', `export const WALLPAPER = '${wallpaper}'`)
-console.log(`${Object.keys(theme.inputs.dark).length} colors and a ${wallpaper.length} character wallpaper written`)
+console.log(`${Object.keys(theme.inputs.dark).length} colors written`)
