@@ -21,22 +21,20 @@ const LOOK: ThemeSetArgs = {
       borderColor: '#01dbe566',
       borderWidth: 1,
       radius: [16, 16, 4, 16],
-      paddingX: 15,
-      paddingY: 9,
     },
-    // Replies sit on a solid pane with a soft sheen, so words never lie on the logos.
+    // Replies sit on a solid pane, so words never lie on the logos. The app shows a
+    // session's words about a second before this look arrives, so the pane takes no room
+    // of its own and moves none of them: the app's own 4 points at the sides, no border,
+    // and a glow of the pane's color for the space around the words.
     AssistantMessage: {
       backgroundColor: '#30322c',
-      fill: { gradient: { angle: 155, stops: ['#3b3d35', '#30322c', '#2c3331'] } },
       color: '#f8f8f2',
-      borderColor: '#ffffff24',
-      borderWidth: 1,
-      radius: 16,
-      shadow: { y: 4, blur: 16, color: '#00000047' },
-      paddingX: 16,
-      paddingY: 12,
+      radius: 8,
+      shadow: { blur: 20, color: '#30322c' },
+      paddingX: 4,
+      paddingY: 0,
     },
-    ToolUse: { color: '#7fe6ec', backgroundColor: '#272822', radius: 8, paddingX: 8 },
+    ToolUse: { color: '#7fe6ec', backgroundColor: '#272822', radius: 8 },
   },
 }
 
