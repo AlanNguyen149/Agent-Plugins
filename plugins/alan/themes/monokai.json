@@ -1,0 +1,29 @@
+{
+  "name": "Monokai",
+  "base": "dark",
+  "overrides": {
+    "claude": "#fd971f",
+    "claudeShimmer": "#ffb454",
+    "text": "#f8f8f2",
+    "inactive": "#a6a28c",
+    "subtle": "#75715e",
+    "suggestion": "#66d9ef",
+    "permission": "#ae81ff",
+    "remember": "#ae81ff",
+    "success": "#a6e22e",
+    "error": "#f92672",
+    "warning": "#e6db74",
+    "merged": "#ae81ff",
+    "promptBorder": "#75715e",
+    "planMode": "#66d9ef",
+    "autoAccept": "#ae81ff",
+    "bashBorder": "#f92672",
+    "ide": "#66d9ef",
+    "diffAdded": "#3d5220",
+    "diffRemoved": "#5c2136",
+    "diffAddedWord": "#5f7f1f",
+    "diffRemovedWord": "#8f2a4c",
+    "userMessageBackground": "#3e3d32",
+    "selectionBg": "#49483e"
+  }
+}

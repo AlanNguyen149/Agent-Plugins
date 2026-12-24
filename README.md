@@ -23,3 +23,8 @@ claude plugin install alan@agent-plugins
 
 Note: clean-sessions deletes data irreversibly and, by its standing rule, runs without asking.
 free-up-space never deletes without a tick, and keeps trash and Docker behind an extra confirmation.
+
+### Theme: Monokai
+
+- Desktop and mobile app: applied automatically by the mod in `hooks/`. Run `/monokai` to turn it off or on.
+- Terminal: run `/theme` and pick Monokai (from `themes/monokai.json`).
