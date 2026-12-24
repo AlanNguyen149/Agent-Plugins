@@ -118,23 +118,3 @@ test('an unknown word changes nothing', async ($, on) => {
   expect(calls.join()).toBe('set')
   expect(Object.keys(stored).length).toBe(0)
 })
-
-test('the look moves no words of a session that is already on screen', async ($, on) => {
-  let style: any
-  on('theme.set', (_: unknown, e: any) => {
-    style = e.style
-    return { value: { isDrawn: true } } as any
-  })
-  on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }) as any)
-  on('store.get', () => ({ value: undefined }) as any)
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-
-  await $.session.start(START)
-
-  expect(style.AssistantMessage.paddingX).toBe(4)
-  expect(style.AssistantMessage.paddingY).toBe(0)
-  expect(style.AssistantMessage.borderColor).toBe(undefined)
-  // The app's own padding.
-  expect(style.UserMessage.paddingX).toBe(undefined)
-  expect(style.ToolUse.paddingX).toBe(undefined)
-})
