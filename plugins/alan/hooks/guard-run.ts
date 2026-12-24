@@ -17,9 +17,10 @@ import { limitsOf } from './guard-limits.js'
 import type { Limits } from './guard-limits.js'
 import { askGpu, hasNvidia, readHardware, readSample } from './guard-measure.js'
 import type { Platform, Sample } from './guard-measure.js'
-import { changeCard, changeGpu, changeHistory, changeMachine, changeNow, changePassGiven, changeQueue, changeSettings, changeTrail, readIsPaneOpen, readOffUntil, readPassGiven, readQueue, settingsOf } from './guard-state.js'
+import { changeCard, changeGpu, changeHistory, changeIsPaneOpen, changeMachine, changeNow, changePassGiven, changeQueue, changeSettings, changeTrail, readIsPaneOpen, readOffUntil, readPassGiven, readQueue, settingsOf } from './guard-state.js'
 
-export const SAMPLE_MS = 5000
+export const PANE = 'guard'
+const SAMPLE_MS = 5000
 const PREPARE_MS = 6000
 const MAX_SAMPLES = 120
 const MAX_QUEUED = 5
@@ -478,6 +479,9 @@ export async function tick($: EngineInterface): Promise<void> {
   isTicking = true
 
   try {
+    if ((await readIsPaneOpen($)) && !(await $.ui.panes()).some(pane => pane.id === PANE)) {
+      await changeIsPaneOpen($, () => false)
+    }
     await stopIfIdle($)
     const found = ticker === undefined ? undefined : await getMachine($)
 

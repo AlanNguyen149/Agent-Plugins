@@ -3,17 +3,18 @@
 
 import type { CommandRunInput, EngineInterface, On } from 'claude-code'
 
+import type { GuardQueued, GuardTab } from '../types'
 import { drawBand, drawCard } from './guard-card.js'
 import { MAY_BE_HEAVY } from './guard-classify.js'
 import { figure } from './guard-decide.js'
-import { loadHistory } from './guard-history.js'
+import { countKills, loadHistory } from './guard-history.js'
 import { readLeases } from './guard-jobs.js'
 import { limitsOf } from './guard-limits.js'
 import { readSample } from './guard-measure.js'
-import { answerBlocked, endBackground, getMachine, givePass, guardCall, hasBackground, loadSettings, quietly, startTicker, tick } from './guard-run.js'
-import { changeHistory, changeIsPaneOpen, changeOffUntil, changePassGiven, changeSettings, readCard, readMachine, readNow, readOffUntil, readQueue, readSettings } from './guard-state.js'
+import { drawPane } from './guard-pane.js'
+import { answerBlocked, dropQueued, endBackground, getMachine, givePass, guardCall, hasBackground, loadSettings, measureGpu, PANE, quietly, saveSettings, startTicker, tick } from './guard-run.js'
+import { changeCard, changeHistory, changeIsPaneOpen, changeKills, changeOffUntil, changePassGiven, changeSettings, changeTab, readCard, readGpu, readHistory, readKills, readMachine, readNow, readOffUntil, readQueue, readSettings, readTab, readTrail } from './guard-state.js'
 
-const PANE = 'guard'
 const DEFAULT_OFF_MINUTES = 10
 const MAX_OFF_MINUTES = 24 * 60
 // The person's own ways to type a command: the terminal, a phone, the desktop app.
@@ -38,15 +39,17 @@ async function prepareSession($: EngineInterface): Promise<void> {
   // After a reload the pane may still stand, or a command still wait.
   const [panes, queue] = await Promise.all([$.ui.panes(), readQueue($)])
   const isPaneOpen = panes.some(pane => pane.id === PANE)
-  await changeIsPaneOpen($, () => isPaneOpen)
 
+  if (isPaneOpen) {
+    await changeIsPaneOpen($, () => true)
+  }
   if (isPaneOpen || queue.length > 0) {
     startTicker($)
   }
 }
 
 export async function openPane($: EngineInterface): Promise<boolean> {
-  const { isPlaced } = await $.ui.open({ id: PANE, title: 'Resource Guard' })
+  const { isPlaced } = await $.ui.open({ id: 'guard', title: 'Resource Guard' })
   await changeIsPaneOpen($, () => isPlaced)
 
   if (isPlaced) {
@@ -57,6 +60,26 @@ export async function openPane($: EngineInterface): Promise<boolean> {
   }
 
   return isPlaced
+}
+
+async function pickTab($: EngineInterface, tab: GuardTab): Promise<void> {
+  await changeTab($, () => tab)
+
+  if (tab === 'log') {
+    const [history, kills] = await Promise.all([loadHistory($), countKills($).catch(() => null)])
+    await changeHistory($, () => history)
+    await changeKills($, () => kills)
+  }
+}
+
+async function dropWaiting($: EngineInterface, item: GuardQueued): Promise<void> {
+  await dropQueued($, item.command)
+  await changeCard($, item.id, card => card && { ...card, answer: 'none' })
+}
+
+async function turnOn($: EngineInterface): Promise<void> {
+  await changeOffUntil($, () => 0)
+  await changePassGiven($, () => null)
 }
 
 async function describe($: EngineInterface): Promise<string> {
@@ -99,8 +122,7 @@ async function runCommand($: EngineInterface, e: Pick<CommandRunInput, 'args' | 
     return { text: 'Lệnh nặng kế tiếp trong phiên này được chạy một lần, trong vòng 10 phút.' }
   }
   if (verb === 'on') {
-    await changeOffUntil($, () => 0)
-    await changePassGiven($, () => null)
+    await turnOn($)
 
     return { text: 'Resource Guard đang bật.' }
   }
@@ -180,7 +202,31 @@ export const registerGuard = (on: On): void => {
     return drawBand($.ui.resolve(e), e.surface === 'terminal', { now, machine, limits: limitsOf(machine, settings.profile), offUntil, queued: queue.length }, () => openPane($))
   })
 
-  on('ui.close', { id: PANE }, async ($, e, next) => {
+  on('ui.render', { component: 'Pane', requestId: 'guard' }, async ($, e) => {
+    const [machine, settings, now, trail, gpu, queue, history, kills, tab, offUntil, sessionId] = await Promise.all([
+      readMachine($), readSettings($), readNow($), readTrail($), readGpu($), readQueue($), readHistory($), readKills($), readTab($), readOffUntil($), $.session.id(),
+    ])
+    const ui = $.ui.resolve(e)
+
+    if (machine === null) {
+      return <ui.Text>Resource Guard không chạy trên máy này.</ui.Text>
+    }
+
+    return drawPane(
+      { ui, Svg: 'Svg' in ui ? ui.Svg : undefined, columns: e.props.bodyColumns },
+      e.props.placement === 'widget',
+      { machine, settings, limits: limitsOf(machine, settings.profile), now, trail, gpu, queue, history, kills, tab, offUntil, sessionId },
+      {
+        pickTab: picked => pickTab($, picked),
+        save: change => saveSettings($, change),
+        drop: item => dropWaiting($, item),
+        measureGpu: () => measureGpu($),
+        turnOn: () => turnOn($),
+      },
+    )
+  })
+
+  on('ui.close', { id: 'guard' }, async ($, e, next) => {
     const closed = await next(e)
     await changeIsPaneOpen($, () => false)
 

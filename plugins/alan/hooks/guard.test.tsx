@@ -22,6 +22,7 @@ type World = {
   toasts: string[]
   prompts: any[]
   argvs: string[][]
+  panes: { id: string }[]
   reads: string[]
   slice: { isPopulated: boolean } | undefined
 }
@@ -31,7 +32,7 @@ const machine = (on: any, change: Partial<World> = {}, stored: Record<string, un
   const world: World = {
     freeGiB: 8, load: 3, psi: 0, gpuUsedMiB: 500, platform: 'linux', canCap: true, isBroken: false, isHanging: false,
     decide: () => 'allow', answer: () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }),
-    ran: [], ids: [], toasts: [], prompts: [], argvs: [], reads: [], slice: undefined, ...change,
+    ran: [], ids: [], toasts: [], prompts: [], argvs: [], panes: [], reads: [], slice: undefined, ...change,
   }
   const clock = mock.clock(on, { now: 1_000_000 })
   mock.store(on, stored)
@@ -76,8 +77,11 @@ const machine = (on: any, change: Partial<World> = {}, stored: Record<string, un
     world.toasts.push(e.text)
     return { value: undefined }
   })
-  on('ui.panes', () => ({ value: [] }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: world.panes }))
+  on('ui.open', (_: unknown, e: any) => {
+    world.panes = [{ id: e.id }]
+    return { value: { isPlaced: true } }
+  })
   on('prompt.submit', (_: unknown, e: any) => {
     world.prompts.push(e)
     return { text: e.text }
@@ -538,5 +542,151 @@ test('the band rests with no numbers, then shows the machine', async ($, on) => 
   await guard($, 'off 10m')
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
   expect(await ui.find({ type: 'Text', text: 'tạm tắt đến' })).toBeDefined()
+  await ui.unmount()
+})
+
+const PANE = {
+  plugin: 'alan', component: 'Pane', requestId: 'guard',
+  props: { title: 'Resource Guard', isFocused: false, bodyColumns: 44, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+const textsOf = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((one: any) => one.text).join('\n')
+
+test('/guard opens the pane, which measures only while it is open', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 7.5 })
+  engineRows(on)
+  await $.session.start(START)
+  await clock.settle()
+
+  expect((await guard($, '') as any).text).toContain('Đã mở')
+  await clock.advance(60_000)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface } as any)
+    const texts = await textsOf(ui)
+    expect(texts).toContain('Máy đang rảnh')
+    expect(texts).toContain('7.5 GiB')
+    expect(texts).toContain('Khoảng cách tới oomd')
+    // The desktop draws rings and curves; the terminal says the same in text.
+    expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'desktop' ? 6 : 0)
+    await ui.unmount()
+  }
+  expect(world.argvs.some(argv => argv[0] === 'nvidia-smi')).toBe(false)
+
+  world.panes = []
+  await clock.advance(10_000)
+  world.reads.length = 0
+  await clock.advance(300_000)
+  expect(world.reads).toEqual([])
+})
+
+test('the pane keeps 120 samples', async ($, on) => {
+  const { clock } = machine(on)
+  let kept = 0
+  on('state.set', { plugin: 'alan', key: 'guardTrail' }, (_: any, e: any, next: any) => {
+    kept = e.value.value.length
+    return next(e)
+  })
+  engineRows(on)
+  await $.session.start(START)
+  await guard($, '')
+  await clock.advance(130 * 5000)
+
+  expect(kept).toBe(120)
+})
+
+test('Việc nặng lists the jobs of every session and the queue', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 1 }, { guardLeases: [{ id: 'a', sessionId: 'other', who: 'de-what-if', command: 'node tools/stems.mjs', startedAt: 700_000, expiresAt: 99_000_000, ramGiB: 1.3 }] })
+  engineRows(on)
+  await $.session.start(START)
+  await bash($, 'make all')
+  await guard($, '')
+  await clock.settle()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface } as any)
+    await ui.press({ key: 'guard-tab-jobs' })
+    const texts = await textsOf(ui)
+    expect(texts).toContain('Chỗ đang dùng: 1 / 3')
+    expect(texts).toContain('de-what-if · 1.3 GiB · 05:00')
+    expect(texts).toContain('make all')
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  const drop = (await ui.findAll({ type: 'Button', text: 'Bỏ' }))[0] as any
+  await ui.press({ key: drop.key ?? drop.props?.key })
+  expect(await textsOf(ui)).toContain('Trống.')
+  world.freeGiB = 8
+  await clock.advance(60_000)
+  expect(world.prompts).toEqual([])
+  await ui.unmount()
+})
+
+test('Lịch sử shows what ran and what was refused', async ($, on) => {
+  const { world, clock } = machine(on)
+  engineRows(on)
+  await $.session.start(START)
+  await bash($, 'make all')
+  await clock.settle()
+  world.freeGiB = 1
+  await bash($, 'docker compose up')
+  await guard($, '')
+  await clock.settle()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface } as any)
+    await ui.press({ key: 'guard-tab-log' })
+    const texts = await textsOf(ui)
+    expect(texts).toContain('Hôm nay: 1 lệnh nặng')
+    expect(texts).toContain('1 lần chặn')
+    expect(texts).toContain('1 lần app bị tắt')
+    expect(texts).toContain('docker compose up')
+    expect(texts).toContain('Chạy xong')
+    await ui.unmount()
+  }
+})
+
+test('Cài đặt changes the profile and the switches of this machine', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 3.2 })
+  engineRows(on)
+  await $.session.start(START)
+  await guard($, '')
+  await clock.settle()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface } as any)
+    await ui.press({ key: 'guard-tab-set' })
+    await ui.press({ key: 'guard-profile-mine' })
+    expect(await textsOf(ui)).toContain('2.9 GiB')
+    await ui.press({ key: 'guard-profile-safe' })
+    expect(await textsOf(ui)).toContain('3.6 GiB')
+    await ui.unmount()
+  }
+  // 3.2 GiB is enough for "Của tôi" and too little for "An toàn".
+  await bash($, 'make all')
+  expect(world.ran).toEqual([])
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  await ui.press({ key: 'guard-profile-mine' })
+  await ui.press({ key: 'guard-switch-toast' })
+  await ui.press({ key: 'guard-switch-band' })
+  await bash($, 'make all')
+  expect(world.ran.length).toBe(1)
+  expect(world.toasts).toEqual([])
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect(await band.find({ type: 'Text', text: 'engine row' })).toBeDefined()
+  await band.unmount()
+  await ui.unmount()
+})
+
+test('as a widget the pane is a glance', async ($, on) => {
+  const { clock } = machine(on)
+  engineRows(on)
+  await $.session.start(START)
+  await guard($, '')
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'widget', anchoredEdges: [] }, surface: 'desktop' } as any)
+
+  expect(await textsOf(ui)).toContain('RAM trống 8 GiB')
+  expect((await ui.findAll({ type: 'Button' })).length).toBe(0)
   await ui.unmount()
 })
