@@ -1,9 +1,9 @@
 import { FILLERS, MARKS } from './marks.js'
 
-// The app's own header color, so the chat and the bars around it read as one ground.
-const BASE = '#2b2c26'
-const INK = '#f8f8f2'
-const INK_OPACITY = 0.23
+// Each mode's ground is the app's own header color there, so the chat and the bars
+// around it read as one.
+const DARK = { base: '#2b2c26', ink: '#f8f8f2', opacity: 0.23 }
+const LIGHT = { base: '#f8f8f2', ink: '#272822', opacity: 0.17 }
 
 // A full HD window draws one unit to a pixel, so logos keep the size of the mock-up.
 const VIEW_WIDTH = 1920
@@ -34,8 +34,8 @@ export const seedOf = (words: string) => {
 }
 
 /**
- * The owner's project logos strewn over one solid Monokai color, as one SVG. A seed
- * fixes the places, sizes and tilts.
+ * The owner's project logos strewn over one solid Monokai color, as one SVG that turns
+ * light or dark with the app. A seed fixes the places, sizes and tilts.
  */
 export const drawWallpaper = (seed: number) => {
   let state = seed
@@ -135,11 +135,12 @@ export const drawWallpaper = (seed: number) => {
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}" preserveAspectRatio="xMidYMid slice">`,
+    `<style>@media (prefers-color-scheme:light){.base{fill:${LIGHT.base}}.ink{stroke:${LIGHT.ink};stroke-opacity:${LIGHT.opacity}}}</style>`,
     '<defs>',
     ...MARKS.map((d, i) => `<path id="m${i}" d="${d}"/>`),
     ...FILLERS.map((d, i) => `<path id="f${i}" d="${d}"/>`),
-    `</defs><rect width="${VIEW_WIDTH}" height="${VIEW_HEIGHT}" fill="${BASE}"/>`,
-    `<g transform="scale(${ZOOM})" fill="none" stroke="${INK}" stroke-opacity="${INK_OPACITY}" stroke-linecap="round" stroke-linejoin="round">`,
+    `</defs><rect class="base" width="${VIEW_WIDTH}" height="${VIEW_HEIGHT}" fill="${DARK.base}"/>`,
+    `<g class="ink" transform="scale(${ZOOM})" fill="none" stroke="${DARK.ink}" stroke-opacity="${DARK.opacity}" stroke-linecap="round" stroke-linejoin="round">`,
     ...shapes,
     '</g></svg>',
   ].join('')

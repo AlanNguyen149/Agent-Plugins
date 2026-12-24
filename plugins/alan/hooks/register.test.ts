@@ -1,5 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
+import { COLORS } from './colors.js'
+
 const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
 
 // Each hook here stands for the engine.
@@ -12,7 +14,7 @@ const engine = (on: any, stored: Record<string, unknown>, calls: string[]) => {
     return { value: undefined }
   })
   on('theme.set', (_: unknown, e: any) => {
-    calls.push(e.backdrop ? 'set' : 'set plain')
+    calls.push(['set', !e.backdrop && 'plain', e.overrideColorScheme].filter(Boolean).join(' '))
     return { value: { isDrawn: true } }
   })
   on('theme.clear', () => {
@@ -117,4 +119,33 @@ test('an unknown word changes nothing', async ($, on) => {
 
   expect(calls.join()).toBe('set')
   expect(Object.keys(stored).length).toBe(0)
+})
+
+test('/alan-theme light, dark and auto pick the mode, and keep the wallpaper', async ($, on) => {
+  const calls: string[] = []
+  const stored: Record<string, unknown> = {}
+  engine(on, stored, calls)
+
+  await $.session.start(START)
+  for (const args of ['light', 'dark', 'auto']) {
+    await $.command.run({ command: 'alan-theme', args } as any)
+  }
+
+  expect(calls.join()).toBe('set,set light,set dark,set')
+  expect(stored.alanThemeMode).toBe('auto')
+})
+
+test('a picked mode stays in the next session, beside a wallpaper that is off', async ($, on) => {
+  const calls: string[] = []
+  engine(on, { alanThemeMode: 'light', isAlanWallpaperOff: true }, calls)
+
+  await $.session.start(START)
+
+  expect(calls.join()).toBe('set plain light')
+})
+
+test('both modes have the same colors to paint', async () => {
+  const { light, dark } = COLORS.inputs as Record<'light' | 'dark', Record<string, string>>
+
+  expect(Object.keys(light).sort().join()).toBe(Object.keys(dark).sort().join())
 })

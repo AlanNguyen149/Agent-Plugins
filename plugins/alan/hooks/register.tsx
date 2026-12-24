@@ -5,19 +5,22 @@ import { COLORS } from './colors.js'
 import { drawWallpaper, seedOf } from './wallpaper.js'
 
 // alan-theme for the desktop and mobile apps: Monokai with AnphaShop's turquoise
-// as the accent. The terminal uses themes/alan-theme.json.
+// as the accent, in dark and light. The terminal uses the files in themes/.
 
 // The wallpaper: the owner's project logos, strewn anew each time the app is opened
 // and the same in every session until it is closed.
 const SCENE = 'logos'
 
+// A color here is the same in both modes unless it is a name, which follows the mode.
+// The four message names are set in tools/theme/build.mjs; `text-assistant-message` is
+// the turquoise of headings and tool calls.
 const LOOK: ThemeSetArgs = {
   colors: COLORS,
   style: {
-    Heading: { color: '#3fe8f0' },
+    Heading: { color: 'text-assistant-message' },
     UserMessage: {
-      backgroundColor: '#163f44',
-      color: '#f2feff',
+      backgroundColor: 'bg-user-message',
+      color: 'text-user-message',
       borderColor: '#01dbe566',
       borderWidth: 1,
       radius: [16, 16, 4, 16],
@@ -26,25 +29,25 @@ const LOOK: ThemeSetArgs = {
     },
     // Replies sit on a solid pane with a soft sheen, so words never lie on the logos.
     AssistantMessage: {
-      backgroundColor: '#30322c',
-      fill: { gradient: { angle: 155, stops: ['#3b3d35', '#30322c', '#2c3331'] } },
-      color: '#f8f8f2',
-      borderColor: '#ffffff24',
+      backgroundColor: 'bg-assistant-message',
+      fill: { gradient: { angle: 155, stops: ['#ffffff0d', '#ffffff00', '#01a0c00a'] } },
+      color: 'text-primary',
+      borderColor: '#8b897655',
       borderWidth: 1,
       radius: 16,
-      shadow: { y: 4, blur: 16, color: '#00000047' },
+      shadow: { y: 4, blur: 16, color: '#0000002e' },
       paddingX: 16,
       paddingY: 12,
     },
-    ToolUse: { color: '#7fe6ec', backgroundColor: '#272822', radius: 8, paddingX: 8 },
+    ToolUse: { color: 'text-assistant-message', backgroundColor: 'surface-0', radius: 8, paddingX: 8 },
   },
 }
 
 const LOOK_WITH_WALLPAPER: ThemeSetArgs = {
   ...LOOK,
-  // Clear glass: no tint, and no blur, which is the one part that costs anything while
-  // the chat scrolls. (`glass: false` would bring back a solid band by the input.)
-  backdrop: { scene: SCENE, glass: { blur: 0, tint: '#2b2c26', opacity: 0 } },
+  // Clear glass, with no blur, which is the one part that costs anything while the chat
+  // scrolls. (`glass: false` would bring back a solid band by the input.)
+  backdrop: { scene: SCENE, glass: { blur: 0, opacity: 0 } },
 }
 
 let drawing: Promise<string> | undefined
@@ -56,30 +59,51 @@ function wallpaper($: EngineInterface) {
   return drawing
 }
 
-// What the person turned off, kept across sessions.
-async function readSwitches($: EngineInterface) {
-  const [isThemeOff, isWallpaperOff] = await Promise.all([
-    $.store.get('isAlanThemeOff'),
-    $.store.get('isAlanWallpaperOff'),
-  ])
-
-  return { isThemeOff: isThemeOff === true, isWallpaperOff: isWallpaperOff === true }
+type Choices = {
+  isThemeOff: boolean
+  isWallpaperOff: boolean
+  // Absent, the app's own light or dark setting stands.
+  mode?: 'light' | 'dark'
 }
 
-const lookOf = (isWallpaperOff: boolean) => (isWallpaperOff ? LOOK : LOOK_WITH_WALLPAPER)
+// What the person chose with /alan-theme, kept across sessions.
+async function readChoices($: EngineInterface): Promise<Choices> {
+  const [isThemeOff, isWallpaperOff, mode] = await Promise.all([
+    $.store.get('isAlanThemeOff'),
+    $.store.get('isAlanWallpaperOff'),
+    $.store.get('alanThemeMode'),
+  ])
+
+  return {
+    isThemeOff: isThemeOff === true,
+    isWallpaperOff: isWallpaperOff === true,
+    mode: mode === 'light' || mode === 'dark' ? mode : undefined,
+  }
+}
+
+const lookOf = ({ isWallpaperOff, mode }: Choices): ThemeSetArgs => ({
+  ...(isWallpaperOff ? LOOK : LOOK_WITH_WALLPAPER),
+  ...(mode && { overrideColorScheme: mode }),
+})
+
+const USAGE = [
+  '/alan-theme: the whole theme off or on',
+  '/alan-theme background: the wallpaper alone off or on',
+  '/alan-theme light, dark or auto: the mode, auto being the app\'s own setting',
+].join('\n')
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // The look goes first: until it is set, the app shows its own colors.
-    const { isThemeOff, isWallpaperOff } = await readSwitches($)
+    const choices = await readChoices($)
 
-    if (!isThemeOff) {
-      await $.theme.set(lookOf(isWallpaperOff))
+    if (!choices.isThemeOff) {
+      await $.theme.set(lookOf(choices))
     }
     await $.command.register({
       name: 'alan-theme',
-      description: 'Turn alan-theme on or off, or only its wallpaper with "background"',
-      argumentHint: '[background]',
+      description: 'Turn alan-theme or only its wallpaper on or off, or pick light or dark',
+      argumentHint: '[background | light | dark | auto]',
     })
 
     return next(e)
@@ -95,31 +119,37 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'alan-theme' }, async ($, e) => {
-    const { isThemeOff, isWallpaperOff } = await readSwitches($)
+    const choices = await readChoices($)
+    const { isThemeOff, isWallpaperOff } = choices
     const word = e.args.trim().toLowerCase()
+    const whenShown = isThemeOff ? ' It shows when alan-theme is on again.' : ''
 
     if (word === 'background') {
       await $.store.set('isAlanWallpaperOff', !isWallpaperOff)
 
       if (!isThemeOff) {
-        await $.theme.set(lookOf(!isWallpaperOff))
+        await $.theme.set(lookOf({ ...choices, isWallpaperOff: !isWallpaperOff }))
       }
-      const state = isWallpaperOff ? 'on' : 'off'
 
-      return {
-        text: isThemeOff
-          ? `Wallpaper ${state}, for when alan-theme is on again.`
-          : `Wallpaper ${state}. Colors and message panes stay.`,
+      return { text: `Wallpaper ${isWallpaperOff ? 'on' : 'off'}.${whenShown}` }
+    }
+    if (word === 'light' || word === 'dark' || word === 'auto') {
+      await $.store.set('alanThemeMode', word)
+
+      if (!isThemeOff) {
+        await $.theme.set(lookOf({ ...choices, mode: word === 'auto' ? undefined : word }))
       }
+
+      return { text: `alan-theme ${word === 'auto' ? "follows the app's light or dark setting" : `is ${word}`}.${whenShown}` }
     }
     if (word !== '') {
-      return { text: 'Use /alan-theme for the whole theme, or /alan-theme background for the wallpaper alone.' }
+      return { text: USAGE }
     }
 
     await $.store.set('isAlanThemeOff', !isThemeOff)
 
     if (isThemeOff) {
-      await $.theme.set(lookOf(isWallpaperOff))
+      await $.theme.set(lookOf(choices))
 
       return { text: 'alan-theme on (desktop and mobile). In a terminal, pick it in /theme.' }
     }

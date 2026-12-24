@@ -45,3 +45,10 @@ test('the next launch draws another one', async ($, on) => {
 test('where the app is not found, the wallpaper is always the same', async ($, on) => {
   expect(await backdrop($, on, '')).toBe(drawWallpaper(seedOf('alan-theme')))
 })
+
+test('the wallpaper turns light with the app', async () => {
+  const drawn = drawWallpaper(1)
+
+  expect(drawn.includes('@media (prefers-color-scheme:light){.base{fill:#f8f8f2}')).toBe(true)
+  expect(drawn.includes('fill="#2b2c26"')).toBe(true)
+})

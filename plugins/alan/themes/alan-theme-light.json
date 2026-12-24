@@ -1,0 +1,30 @@
+{
+  "name": "alan-theme-light",
+  "base": "light",
+  "overrides": {
+    "claude": "#00808a",
+    "claudeShimmer": "#01a4ad",
+    "text": "#272822",
+    "inactive": "#68675a",
+    "subtle": "#8f8d7c",
+    "suggestion": "#00808a",
+    "permission": "#6d45c4",
+    "remember": "#6d45c4",
+    "success": "#4f7a00",
+    "error": "#c2184f",
+    "warning": "#866200",
+    "merged": "#6d45c4",
+    "promptBorder": "#4fb3b9",
+    "planMode": "#00808a",
+    "autoAccept": "#6d45c4",
+    "bashBorder": "#c2184f",
+    "ide": "#00808a",
+    "diffAdded": "#dcebc0",
+    "diffRemoved": "#f8d3de",
+    "diffAddedWord": "#b5d67c",
+    "diffRemovedWord": "#f0a3ba",
+    "userMessageBackground": "#c9f0f2",
+    "selectionBg": "#a9e3e6",
+    "memoryBackgroundColor": "#c9f0f2"
+  }
+}
