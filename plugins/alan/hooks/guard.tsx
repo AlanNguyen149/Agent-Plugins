@@ -1,10 +1,11 @@
 // Resource Guard: measures the machine before a heavy command and refuses, caps or
 // lets it run. This file only ties the engine's events to the parts beside it.
 
-import type { CommandRunInput, EngineInterface, On } from 'claude-code'
+import type { CommandRunInput, EngineInterface, On, RenderElement } from 'claude-code'
 
 import type { GuardQueued, GuardTab } from '../types'
 import { drawBand, drawCard } from './guard-card.js'
+import type { Ui } from './guard-card.js'
 import { MAY_BE_HEAVY } from './guard-classify.js'
 import { figure } from './guard-decide.js'
 import { countKills, loadHistory } from './guard-history.js'
@@ -15,6 +16,8 @@ import { drawPane } from './guard-pane.js'
 import { answerBlocked, dropQueued, endBackground, getMachine, givePass, guardCall, hasBackground, loadSettings, measureGpu, PANE, quietly, saveSettings, startTicker, tick } from './guard-run.js'
 import { changeCard, changeHistory, changeIsPaneOpen, changeKills, changeOffUntil, changePassGiven, changeSettings, changeTab, readCard, readGpu, readHistory, readKills, readMachine, readNow, readOffUntil, readQueue, readSettings, readTab, readTrail } from './guard-state.js'
 
+// Under one folded line, the newest cards alone.
+const MAX_CARDS = 3
 const DEFAULT_OFF_MINUTES = 10
 const MAX_OFF_MINUTES = 24 * 60
 // The person's own ways to type a command: the terminal, a phone, the desktop app.
@@ -60,6 +63,30 @@ export async function openPane($: EngineInterface): Promise<boolean> {
   }
 
   return isPlaced
+}
+
+// `row`, as the engine draws it, with the cards of its heavy calls under it; undefined
+// when none has a card.
+async function drawCards($: EngineInterface, ui: Ui, isTerminal: boolean, row: RenderElement, calls: readonly { tool_use_id?: string; input: unknown }[]): Promise<RenderElement | undefined> {
+  const [machine, settings] = await Promise.all([readMachine($), readSettings($)])
+  const heavy = calls.flatMap(({ tool_use_id: id, input }) => {
+    const { command } = (input ?? {}) as { command?: unknown }
+
+    return id !== undefined && typeof command === 'string' && MAY_BE_HEAVY.test(command) ? [{ id, command }] : []
+  })
+  const cards = (await Promise.all(heavy.map(async call => ({ ...call, card: await readCard($, call.id) })))).filter(({ card }) => card !== null).slice(-MAX_CARDS)
+
+  if (machine === null || cards.length === 0) {
+    return undefined
+  }
+  const limits = limitsOf(machine, settings.profile)
+
+  return (
+    <ui.Box flexDirection="column">
+      {row}
+      {cards.map(({ id, command, card }) => card && drawCard(ui, isTerminal, id, card, limits, answer => answerBlocked($, id, command, card, answer)))}
+    </ui.Box>
+  )
 }
 
 async function pickTab($: EngineInterface, tab: GuardTab): Promise<void> {
@@ -142,7 +169,7 @@ async function runCommand($: EngineInterface, e: Pick<CommandRunInput, 'args' | 
 export const registerGuard = (on: On): void => {
   on('command.run', { command: 'guard' }, ($, e) => runCommand($, e))
 
-  // The engine tests the pattern, so a light command never reaches the hook. A hook
+  // The engine tests the pattern, so a light command never runs the hook. A hook
   // that fails replays what already ran, or runs the command as it was written.
   on('tool.call', { tool: 'Bash', command: MAY_BE_HEAVY }, ($, e, next) =>
     guardCall($, e, command => next(command === e.command ? e : { ...e, command })),
@@ -175,20 +202,15 @@ export const registerGuard = (on: On): void => {
   // A row whose command holds no heavy name is never asked about.
   on('ui.render', { component: 'ToolUse', props: { tool: ['Bash', 'mcp__terminal__run_in_terminal'], input: { command: MAY_BE_HEAVY } } }, async ($, e, next) => {
     const row = await next(e)
-    const [card, machine, settings] = await Promise.all([readCard($, e.props.tool_use_id), readMachine($), readSettings($)])
 
-    if (card === null || machine === null) {
-      return row
-    }
-    const ui = $.ui.resolve(e)
-    const { command } = e.props.input as { command: string }
+    return (await drawCards($, $.ui.resolve(e), e.surface === 'terminal', row, [e.props])) ?? row
+  })
 
-    return (
-      <ui.Box flexDirection="column">
-        {row}
-        {drawCard(ui, e.surface === 'terminal', card, limitsOf(machine, settings.profile), answer => answerBlocked($, e.props.tool_use_id, command, card, answer))}
-      </ui.Box>
-    )
+  // Calls folded into one line draw no row of their own, so their cards go under the line.
+  on('ui.render', { component: 'ToolGroup', props: { isExpanded: false, calls: { input: { command: MAY_BE_HEAVY } } } }, async ($, e, next) => {
+    const line = await next(e)
+
+    return (await drawCards($, $.ui.resolve(e), e.surface === 'terminal', line, e.props.calls)) ?? line
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -213,7 +235,8 @@ export const registerGuard = (on: On): void => {
     }
 
     return drawPane(
-      { ui, Svg: 'Svg' in ui ? ui.Svg : undefined, columns: e.props.bodyColumns },
+      // The terminal's table has an `Svg` that draws nothing.
+      { ui, Svg: e.surface !== 'terminal' && 'Svg' in ui ? ui.Svg : undefined, columns: e.props.bodyColumns },
       e.props.placement === 'widget',
       { machine, settings, limits: limitsOf(machine, settings.profile), now, trail, gpu, queue, history, kills, tab, offUntil, sessionId },
       {

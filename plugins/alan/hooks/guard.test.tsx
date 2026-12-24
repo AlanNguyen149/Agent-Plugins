@@ -436,14 +436,14 @@ test('"Chạy khi đủ" queues the command, "Bỏ chờ" takes it out', async (
   await clock.settle()
   const ui = await $.ui.mount({ ...rowOf('make all', idOfLast(world)), surface: 'desktop' } as any)
 
-  await ui.press({ key: 'guard-queue' })
+  await ui.press({ key: `guard-queue-${idOfLast(world)}` })
   expect(await ui.find({ type: 'Text', text: 'Đang chờ' })).toBeDefined()
-  await ui.press({ key: 'guard-unqueue' })
+  await ui.press({ key: `guard-unqueue-${idOfLast(world)}` })
   world.freeGiB = 8
   await clock.advance(60_000)
   expect(world.prompts).toEqual([])
 
-  await ui.press({ key: 'guard-queue' })
+  await ui.press({ key: `guard-queue-${idOfLast(world)}` })
   await clock.advance(60_000)
   expect(world.prompts.length).toBe(1)
   expect(await ui.find({ type: 'Text', text: 'đã nhắc Claude' })).toBeDefined()
@@ -458,7 +458,7 @@ test('"Cho chạy một lần" lets it through once, in the person\'s name', asy
   await clock.settle()
   const ui = await $.ui.mount({ ...rowOf('make all', idOfLast(world)), surface: 'desktop' } as any)
 
-  await ui.press({ key: 'guard-allow' })
+  await ui.press({ key: `guard-allow-${idOfLast(world)}` })
   expect(world.prompts[0].text).toContain('make all')
   await bash($, 'make all')
   await clock.settle()
@@ -476,7 +476,7 @@ test('"Chạy bản nhẹ hơn" gives a smaller cap and needs less free RAM', as
   await clock.settle()
   const ui = await $.ui.mount({ ...rowOf('make -j16', idOfLast(world)), surface: 'desktop' } as any)
 
-  await ui.press({ key: 'guard-lighter' })
+  await ui.press({ key: `guard-lighter-${idOfLast(world)}` })
   expect(world.prompts[0].text).toContain('tối đa 5 luồng')
   await bash($, 'make -j4')
 
@@ -689,4 +689,31 @@ test('as a widget the pane is a glance', async ($, on) => {
   expect(await textsOf(ui)).toContain('RAM trống 8 GiB')
   expect((await ui.findAll({ type: 'Button' })).length).toBe(0)
   await ui.unmount()
+})
+
+test('calls folded into one line have their cards under it', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 1 }, { guardSettings: { queue: false } })
+  engineRows(on)
+  await $.session.start(START)
+  await bash($, 'make one')
+  await clock.settle()
+  const one = idOfLast(world)
+  await bash($, 'make two')
+  await clock.settle()
+  const two = idOfLast(world)
+  const call = (id: string, command: string) => ({ tool_use_id: id, tool: 'Bash', input: { command }, isRunning: false, isErrored: true, isInterrupted: false })
+  const group = (calls: object[]) => ({ plugin: 'alan', component: 'ToolGroup', requestId: 'group', props: { calls, isActive: false, isExpanded: false } }) as any
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...group([call('x', 'ls'), call(one, 'make one'), call(two, 'make two')]), surface })
+    expect((await ui.findAll({ type: 'Text', text: 'Guard đã chặn' })).length).toBe(2)
+    expect((await ui.findAll({ type: 'Text', text: 'engine row' })).length).toBe(1)
+    await ui.press({ key: `guard-queue-${one}` })
+    expect((await ui.findAll({ type: 'Text', text: 'Đang chờ' })).length).toBe(1)
+    await ui.press({ key: `guard-unqueue-${one}` })
+    await ui.unmount()
+  }
+  const light = await $.ui.mount({ ...group([call('x', 'ls'), call('y', 'cat a')]), surface: 'desktop' })
+  expect((await light.drawn() as any).type).toBe('Text')
+  await light.unmount()
 })

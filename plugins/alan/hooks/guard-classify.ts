@@ -31,7 +31,7 @@ export const KIND_LABELS: Record<HeavyKind, string> = {
 }
 
 // Every heavy command holds one of these words. The engine tests this before it
-// calls the hook, so any other command costs nothing.
+// runs the hook, so nothing is read, measured or started for any other command.
 export const MAY_BE_HEAVY =
   /(?:^|[^\w-])(?:ffmpeg|melt|HandBrakeCLI|manim|remotion|x26[45]|blender|docker|docker-compose|podman|npm|npx|pnpm|pnpx|yarn|bun|bunx|deno|node|pip[\d.]*|uv|uvx|poetry|pipenv|pdm|conda|mamba|composer|bundle|gem|apt|apt-get|dnf|pacman|brew|turbo|nx|lerna|vite|next|nuxt|astro|webpack|rollup|tsup|parcel|expo|eas|react-native|electron-builder|electron-forge|ng|gatsby|storybook|build-storybook|vue-cli-service|docusaurus|jest|vitest|mocha|ava|playwright|cypress|puppeteer|lighthouse|pytest|py\.test|tox|nox|unittest|manage\.py|go|phpunit|rspec|claude|dotnet|eslint|tsc|vue-tsc|tsgo|google-chrome[\w-]*|chrome|chromium[\w-]*|brave[\w-]*|firefox|microsoft-edge[\w-]*|ollama|llama-[\w-]+|vllm|whisper[\w-]*|torchrun|accelerate|demucs|cargo|make|gmake|ninja|cmake|meson|bazel|scons|mvn|mvnw|gradle|gradlew|xcodebuild|swift|flutter)(?:$|[^\w])/
 

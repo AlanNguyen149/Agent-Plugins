@@ -50,7 +50,8 @@ const adviceOf = (card: GuardCard, limits: Limits): string => {
   return `${missing}Đợi việc đang chạy xong${canOfferLighter(card) ? ', hoặc chạy bản nhẹ hơn' : ''}.`
 }
 
-export const drawCard = (ui: Ui, isTerminal: boolean, card: GuardCard, limits: Limits, onAnswer: (answer: CardAnswer) => unknown): RenderElement => {
+// `id` keeps the buttons of two cards in one drawing apart.
+export const drawCard = (ui: Ui, isTerminal: boolean, id: string, card: GuardCard, limits: Limits, onAnswer: (answer: CardAnswer) => unknown): RenderElement => {
   const { Box, Text, Button } = ui
   const { color, icon } = LOOKS[card.status]
   const { sample } = card
@@ -89,12 +90,12 @@ export const drawCard = (ui: Ui, isTerminal: boolean, card: GuardCard, limits: L
       {isAnswerable && (
         <Box gap={1} flexWrap="wrap">
           {card.answer === 'none' ? (
-            <Button key="guard-queue" variant="primary" label="Chạy khi đủ" onPress={() => onAnswer('queued')} />
+            <Button key={`guard-queue-${id}`} variant="primary" label="Chạy khi đủ" onPress={() => onAnswer('queued')} />
           ) : (
-            <Button key="guard-unqueue" label="Bỏ chờ" onPress={() => onAnswer('none')} />
+            <Button key={`guard-unqueue-${id}`} label="Bỏ chờ" onPress={() => onAnswer('none')} />
           )}
-          {canOfferLighter(card) && <Button key="guard-lighter" label="Chạy bản nhẹ hơn" onPress={() => onAnswer('lighter')} />}
-          <Button key="guard-allow" label="Cho chạy một lần" onPress={() => onAnswer('allowed')} />
+          {canOfferLighter(card) && <Button key={`guard-lighter-${id}`} label="Chạy bản nhẹ hơn" onPress={() => onAnswer('lighter')} />}
+          <Button key={`guard-allow-${id}`} label="Cho chạy một lần" onPress={() => onAnswer('allowed')} />
         </Box>
       )}
     </Box>
