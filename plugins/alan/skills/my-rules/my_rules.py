@@ -161,16 +161,16 @@ def measure(overrides=None):
             gpu_desc = "%s %s GiB VRAM" % (name, _fmt(round(vram)))
     elif os_tag == "macos":
         gpu_desc = "integrated (unified memory)"
-    ram_start = max(2.0, round(ram * 0.15, 1))
+    ram_start = max(2.0, round(ram * 0.20, 1))
     values = {
         "CPU_MODEL": cpu, "THREADS": str(threads),
         "RAM_GIB": _fmt(round(ram)), "SWAP_GIB": _fmt(round(swap)), "GPU_DESC": gpu_desc,
         "RAM_START": _fmt(ram_start),
-        "RAM_KEEP": _fmt(max(1.0, _half(ram * 0.105))),
-        "WORKERS": str(max(2, int(threads * 0.75))),
+        "RAM_KEEP": _fmt(max(1.0, round(ram * 0.10, 1))),
+        "WORKERS": str(max(2, round(threads * 0.70))),
         "LOAD_MAX": str(max(2, round(threads * 0.80))),
-        "MEM_MAX": str(max(2, round(ram * 0.75))),
-        "VRAM_MAX": _fmt(round(vram * 0.90, 1)) if vram else "0",
+        "MEM_MAX": str(max(2, round(ram * 0.65))),
+        "VRAM_MAX": _fmt(round(vram * 0.85, 1)) if vram else "0",
         "HEAVY_MAX": "3" if ram >= 12 and threads >= 8 else "2",
     }
     values.update(overrides or {})
