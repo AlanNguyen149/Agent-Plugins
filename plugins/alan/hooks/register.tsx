@@ -1,6 +1,7 @@
 import type { Register, ThemeSetArgs } from 'claude-code'
 
 import { COLORS } from './colors.js'
+import { registerGuard, startGuard } from './guard.js'
 import { drawWallpaper, seedOf } from './wallpaper.js'
 
 // alan-theme for the desktop and mobile apps: Monokai with AnphaShop's turquoise
@@ -55,6 +56,7 @@ export const register: Register = on => {
     if ((await $.store.get('isAlanThemeOff')) !== true) {
       await $.theme.set(LOOK)
     }
+    await startGuard($).catch(() => undefined)
 
     return next(e)
   })
@@ -88,4 +90,6 @@ export const register: Register = on => {
 
     return { text: 'alan-theme off (desktop and mobile).' }
   })
+
+  registerGuard(on)
 }

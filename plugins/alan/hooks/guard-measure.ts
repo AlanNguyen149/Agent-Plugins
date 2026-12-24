@@ -87,7 +87,7 @@ export async function hasNvidia($: EngineInterface, platform: Platform): Promise
   return platform === 'linux' && (await $.fs.exists('/proc/driver/nvidia/version'))
 }
 
-export async function readGpu($: EngineInterface): Promise<Gpu> {
+export async function askGpu($: EngineInterface): Promise<Gpu> {
   const { stdout } = await $.process.run(
     ['nvidia-smi', '--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'],
     { timeoutMs: GPU_TIMEOUT_MS },
