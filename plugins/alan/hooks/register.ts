@@ -17,10 +17,10 @@ const { theme } = makeColors({
   dark: {
     gray: {
       anchors: {
-        'surface-0': '#111111',
-        'surface-1': '#161616',
-        'surface-2': '#1b1b1b',
-        'surface-3': '#212121',
+        'surface-0': '#272822',
+        'surface-1': '#2b2c26',
+        'surface-2': '#2f302a',
+        'surface-3': '#33342d',
         'text-primary': '#f8f8f2',
         'text-secondary': '#d6d6c8',
         'text-muted': '#aba891',
@@ -30,7 +30,29 @@ const { theme } = makeColors({
   codeTheme: { dark: 'monokai' },
 })
 
-const LOOK: ThemeSetArgs = { colors: theme }
+// Turquoise on the parts that carry context: the person's bubble, headings, tool rows.
+theme.inputs.dark = {
+  ...theme.inputs.dark,
+  'bg-user-message': '#163f44',
+  'text-user-message': '#f2feff',
+}
+
+const LOOK: ThemeSetArgs = {
+  colors: theme,
+  style: {
+    Heading: { color: '#3fe8f0' },
+    UserMessage: {
+      backgroundColor: '#163f44',
+      color: '#f2feff',
+      borderColor: '#01dbe580',
+      borderWidth: 1,
+      radius: 14,
+      paddingX: 14,
+      paddingY: 10,
+    },
+    ToolUse: { color: '#7fe6ec' },
+  },
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
