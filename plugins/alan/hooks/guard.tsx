@@ -3,14 +3,15 @@
 
 import type { CommandRunInput, EngineInterface, On } from 'claude-code'
 
+import { drawBand, drawCard } from './guard-card.js'
 import { MAY_BE_HEAVY } from './guard-classify.js'
 import { figure } from './guard-decide.js'
 import { loadHistory } from './guard-history.js'
 import { readLeases } from './guard-jobs.js'
 import { limitsOf } from './guard-limits.js'
 import { readSample } from './guard-measure.js'
-import { endBackground, getMachine, givePass, guardCall, hasBackground, loadSettings, quietly, startTicker, tick } from './guard-run.js'
-import { changeHistory, changeIsPaneOpen, changeOffUntil, changePassGiven, changeSettings, readQueue } from './guard-state.js'
+import { answerBlocked, endBackground, getMachine, givePass, guardCall, hasBackground, loadSettings, quietly, startTicker, tick } from './guard-run.js'
+import { changeHistory, changeIsPaneOpen, changeOffUntil, changePassGiven, changeSettings, readCard, readMachine, readNow, readOffUntil, readQueue, readSettings } from './guard-state.js'
 
 const PANE = 'guard'
 const DEFAULT_OFF_MINUTES = 10
@@ -147,6 +148,36 @@ export const registerGuard = (on: On): void => {
     }
 
     return next(e)
+  })
+
+  // A row whose command holds no heavy name is never asked about.
+  on('ui.render', { component: 'ToolUse', props: { tool: ['Bash', 'mcp__terminal__run_in_terminal'], input: { command: MAY_BE_HEAVY } } }, async ($, e, next) => {
+    const row = await next(e)
+    const [card, machine, settings] = await Promise.all([readCard($, e.props.tool_use_id), readMachine($), readSettings($)])
+
+    if (card === null || machine === null) {
+      return row
+    }
+    const ui = $.ui.resolve(e)
+    const { command } = e.props.input as { command: string }
+
+    return (
+      <ui.Box flexDirection="column">
+        {row}
+        {drawCard(ui, e.surface === 'terminal', card, limitsOf(machine, settings.profile), answer => answerBlocked($, e.props.tool_use_id, command, card, answer))}
+      </ui.Box>
+    )
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const [machine, settings] = await Promise.all([readMachine($), readSettings($)])
+
+    if (e.props.hasSurvey || machine === null || !settings.band) {
+      return next(e)
+    }
+    const [now, offUntil, queue] = await Promise.all([readNow($), readOffUntil($), readQueue($)])
+
+    return drawBand($.ui.resolve(e), e.surface === 'terminal', { now, machine, limits: limitsOf(machine, settings.profile), offUntil, queued: queue.length }, () => openPane($))
   })
 
   on('ui.close', { id: PANE }, async ($, e, next) => {

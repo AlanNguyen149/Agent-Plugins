@@ -18,6 +18,7 @@ type World = {
   decide: (command: string) => string
   answer: (command: string) => any
   ran: string[]
+  ids: string[]
   toasts: string[]
   prompts: any[]
   argvs: string[][]
@@ -30,7 +31,7 @@ const machine = (on: any, change: Partial<World> = {}, stored: Record<string, un
   const world: World = {
     freeGiB: 8, load: 3, psi: 0, gpuUsedMiB: 500, platform: 'linux', canCap: true, isBroken: false, isHanging: false,
     decide: () => 'allow', answer: () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }),
-    ran: [], toasts: [], prompts: [], argvs: [], reads: [], slice: undefined, ...change,
+    ran: [], ids: [], toasts: [], prompts: [], argvs: [], reads: [], slice: undefined, ...change,
   }
   const clock = mock.clock(on, { now: 1_000_000 })
   mock.store(on, stored)
@@ -66,6 +67,10 @@ const machine = (on: any, change: Partial<World> = {}, stored: Record<string, un
   on('tool.call', (_: unknown, e: any) => {
     world.ran.push(e.command)
     return world.answer(e.command)
+  })
+  on('state.set', { plugin: 'alan', key: 'guardCards' }, (_: unknown, e: any, next: any) => {
+    world.ids.push(e.id)
+    return next(e)
   })
   on('ui.toast', (_: unknown, e: any) => {
     world.toasts.push(e.text)
@@ -381,4 +386,157 @@ test('on Windows it turns itself off and says so once', async ($, on) => {
 
   expect(world.ran).toEqual(['make all', 'make all'])
   expect(world.toasts.length).toBe(1)
+})
+
+const rowOf = (command: string, id = 'call-1', tool = 'Bash') => ({
+  plugin: 'alan', component: 'ToolUse', requestId: id,
+  props: { tool_use_id: id, tool, input: { command }, isRunning: true, isErrored: false, isInterrupted: false },
+}) as const
+const BAND = {
+  plugin: 'alan', component: 'AbovePrompt', requestId: 'above-prompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+} as const
+const SURFACES = ['desktop', 'terminal'] as const
+const engineRows = (on: any) =>
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine row</Text>
+  })
+// The id the engine gave the last call, as the card's own state is kept under it.
+const idOfLast = (world: World) => world.ids.at(-1) ?? ''
+
+test('the card says why a command was refused, with its three answers', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 2.3 }, { guardSettings: { queue: false } })
+  engineRows(on)
+  await $.session.start(START)
+  await bash($, 'make all')
+  await clock.settle()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...rowOf('make all', idOfLast(world)), surface } as any)
+
+    expect(await ui.find({ type: 'Text', text: 'engine row' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Guard đã chặn: không đủ RAM' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'RAM trống 2.3 / 2.9 GiB' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Thiếu 0.6 GiB' })).toBeDefined()
+    expect((await ui.findAll({ type: 'Button' })).map((button: any) => button.text)).toEqual(['Chạy khi đủ', 'Chạy bản nhẹ hơn', 'Cho chạy một lần'])
+    await ui.unmount()
+  }
+})
+
+test('"Chạy khi đủ" queues the command, "Bỏ chờ" takes it out', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 2.3 }, { guardSettings: { queue: false } })
+  engineRows(on)
+  await $.session.start(START)
+  await bash($, 'make all')
+  await clock.settle()
+  const ui = await $.ui.mount({ ...rowOf('make all', idOfLast(world)), surface: 'desktop' } as any)
+
+  await ui.press({ key: 'guard-queue' })
+  expect(await ui.find({ type: 'Text', text: 'Đang chờ' })).toBeDefined()
+  await ui.press({ key: 'guard-unqueue' })
+  world.freeGiB = 8
+  await clock.advance(60_000)
+  expect(world.prompts).toEqual([])
+
+  await ui.press({ key: 'guard-queue' })
+  await clock.advance(60_000)
+  expect(world.prompts.length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: 'đã nhắc Claude' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('"Cho chạy một lần" lets it through once, in the person\'s name', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 1 })
+  engineRows(on)
+  await $.session.start(START)
+  await bash($, 'make all')
+  await clock.settle()
+  const ui = await $.ui.mount({ ...rowOf('make all', idOfLast(world)), surface: 'desktop' } as any)
+
+  await ui.press({ key: 'guard-allow' })
+  expect(world.prompts[0].text).toContain('make all')
+  await bash($, 'make all')
+  await clock.settle()
+  await bash($, 'make all')
+
+  expect(world.ran.length).toBe(1)
+  await ui.unmount()
+})
+
+test('"Chạy bản nhẹ hơn" gives a smaller cap and needs less free RAM', async ($, on) => {
+  const { world, clock } = machine(on, { freeGiB: 2.6 })
+  engineRows(on)
+  await $.session.start(START)
+  await bash($, 'make -j16')
+  await clock.settle()
+  const ui = await $.ui.mount({ ...rowOf('make -j16', idOfLast(world)), surface: 'desktop' } as any)
+
+  await ui.press({ key: 'guard-lighter' })
+  expect(world.prompts[0].text).toContain('tối đa 5 luồng')
+  await bash($, 'make -j4')
+
+  expect(world.ran[0]).toContain('-p MemoryMax=1G -p CPUQuota=500% nice -n 5 make -j4')
+  await ui.unmount()
+})
+
+test('the card follows a command from its start to its end', async ($, on) => {
+  const { world, clock } = machine(on, { slice: { isPopulated: true } })
+  engineRows(on)
+  await $.session.start(START)
+  world.answer = () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, text: '' })
+  await bash($, 'make all', { run_in_background: true })
+  await clock.advance(102_000)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...rowOf('make all', idOfLast(world)), surface } as any)
+    expect(await ui.find({ type: 'Text', text: 'Đủ tài nguyên, đang chạy' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '01:40' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'MemoryMax=9G · CPUQuota=1100% · nice -n 5' })).toBeDefined()
+    await ui.unmount()
+  }
+  await $.prompt.submit({ text: '<task-id>b1</task-id><status>completed</status>', origin: { kind: 'task-notification' }, wait: false } as any)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...rowOf('make all', idOfLast(world)), surface: 'desktop' } as any)
+  expect(await ui.find({ type: 'Text', text: 'Chạy xong' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Đỉnh RAM 2.1 GiB' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '1 phút 42 giây' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a light row is the engine\'s own', async ($, on) => {
+  machine(on)
+  engineRows(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...rowOf('git status'), surface: 'desktop' } as any)
+
+  expect((await ui.drawn() as any).type).toBe('Text')
+  await ui.unmount()
+})
+
+test('the band rests with no numbers, then shows the machine', async ($, on) => {
+  const { world, clock } = machine(on, { slice: { isPopulated: true } })
+  engineRows(on)
+  await $.session.start(START)
+  await clock.settle()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...BAND, surface } as any)
+    expect(await ui.find({ type: 'Text', text: 'đang nghỉ' })).toBeDefined()
+    await ui.unmount()
+  }
+  world.answer = () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, text: '' })
+  await bash($, 'make all', { run_in_background: true })
+  await clock.settle()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...BAND, surface } as any)
+    expect(await ui.find({ type: 'Text', text: 'RAM 8 GiB trống' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '■□□' })).toBeDefined()
+    await ui.unmount()
+  }
+  await guard($, 'off 10m')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect(await ui.find({ type: 'Text', text: 'tạm tắt đến' })).toBeDefined()
+  await ui.unmount()
 })
