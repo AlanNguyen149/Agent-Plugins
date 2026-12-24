@@ -9,7 +9,7 @@ import { cappedCommand, findCapFolder, isCapAllowed, readSlice, sliceOf, stopEmp
 import type { Cap } from './guard-cap.js'
 import { classify } from './guard-classify.js'
 import type { HeavyHit } from './guard-classify.js'
-import { canRunLighter, decide, denialOf, figure } from './guard-decide.js'
+import { canRunLighter, decide, denialOf, figure, ramOf } from './guard-decide.js'
 import type { Verdict } from './guard-decide.js'
 import { addHistory } from './guard-history.js'
 import { claimLease, HEARTBEAT_MS, readLeases, releaseLease, renewLeases } from './guard-jobs.js'
@@ -391,7 +391,7 @@ async function finishJob($: EngineInterface, job: Job, isFailed: boolean): Promi
   await changeNow($, held => held && { ...held, jobs: leases })
   const note = [
     job.isAllowed ? 'Bạn cho chạy một lần' : job.isNear ? 'Chạy sát ngưỡng' : isFailed ? 'Kết thúc có lỗi' : 'Chạy xong',
-    peakGiB === null ? '' : `đỉnh ${figure(peakGiB)} GiB`,
+    peakGiB === null ? '' : `đỉnh ${ramOf(peakGiB)}`,
     durationOf(elapsedMs),
   ]
   const history = await addHistory($, {

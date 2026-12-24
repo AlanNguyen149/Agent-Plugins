@@ -4,7 +4,7 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import type { GuardCard, GuardMachine, GuardNow } from '../types'
-import { figure } from './guard-decide.js'
+import { figure, ramOf } from './guard-decide.js'
 import type { Limits } from './guard-limits.js'
 import { barOf, CAUSE_TITLES, clockOf, COLOR, moodOf, percentOf, slotsOf, timeOf } from './guard-look.js'
 import { canOfferLighter, durationOf } from './guard-run.js'
@@ -82,7 +82,7 @@ export const drawCard = (ui: Ui, isTerminal: boolean, id: string, card: GuardCar
       )}
       {isOver && (
         <Text color={COLOR.muted} size="caption">
-          {card.text.startsWith('Đã gõ') ? card.text : `${card.peakGiB === null ? '' : `Đỉnh RAM ${figure(card.peakGiB)} GiB · `}đã trả lại chỗ cho việc khác`}
+          {card.text.startsWith('Đã gõ') ? card.text : `${card.peakGiB === null ? '' : `Đỉnh RAM ${ramOf(card.peakGiB)} · `}đã trả lại chỗ cho việc khác`}
         </Text>
       )}
       {(card.status === 'run' || card.status === 'near') && <Text color={COLOR.muted} size="caption">{cap}</Text>}

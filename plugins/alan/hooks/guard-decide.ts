@@ -23,6 +23,9 @@ const NEAR_LOAD = 0.85
 // `2.9`, never `2.90` or `3.0`.
 export const figure = (value: number): string => String(Math.round(value * 10) / 10)
 
+// The RAM of a job, which may be tiny.
+export const ramOf = (gib: number): string => (gib < 0.1 ? 'dưới 0.1 GiB' : `${figure(gib)} GiB`)
+
 type Given = { sample: Sample; jobs: number; limits: Limits; pass?: Pass | undefined }
 
 export const decide = ({ sample, jobs, limits, pass }: Given): Verdict => {

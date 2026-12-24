@@ -4,7 +4,7 @@ import type { Elements, RenderElement } from 'claude-code'
 
 import type { GuardGpu, GuardHistory, GuardHistoryLine, GuardMachine, GuardNow, GuardQueued, GuardSettings, GuardTab, GuardTrail } from '../types'
 import type { Ui } from './guard-card.js'
-import { figure } from './guard-decide.js'
+import { figure, ramOf } from './guard-decide.js'
 import { PROFILES } from './guard-limits.js'
 import type { Limits } from './guard-limits.js'
 import { barOf, clockOf, COLOR, moodOf, OOMD_LIMIT, pressureSvg, PROFILE_NAMES, ringSvg, slotsOf, sparkSvg, sparkText, timeOf } from './guard-look.js'
@@ -62,7 +62,7 @@ const drawGauge = (kit: Kit, { label, value, hint, share, mark, color }: Gauge):
   const { ui: { Box, Text }, Svg } = kit
 
   if (Svg === undefined) {
-    return <Text>{label.padEnd(11)} <Text color={color}>{barOf(share, 12)}</Text> {value} <Text color={COLOR.muted}>{hint}</Text></Text>
+    return <Text>{label.padEnd(11)} <Text color={color}>{barOf(share, 12)}</Text> {value} <Text color={COLOR.muted}>· {hint}</Text></Text>
   }
 
   return (
@@ -155,7 +155,7 @@ const drawJobs = (kit: Kit, { now, limits, queue, sessionId }: PaneFacts, action
       {jobs.map(job =>
         drawItem(kit, COLOR.accent, job.command, [
           job.sessionId === sessionId ? `${job.who} (phiên này)` : job.who,
-          ...(job.ramGiB === null ? [] : [`${figure(job.ramGiB)} GiB`]),
+          ...(job.ramGiB === null ? [] : [ramOf(job.ramGiB)]),
           clockOf((now?.sample.at ?? job.startedAt) - job.startedAt),
         ].join(' · ')),
       )}
