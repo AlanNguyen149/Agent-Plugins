@@ -28,5 +28,7 @@ free-up-space never deletes without a tick, and keeps trash and Docker behind an
 
 Monokai with AnphaShop's turquoise as the accent.
 
+Behind the chat lies a still wallpaper of the owner's project logos, redrawn as outlines. Each session gets an arrangement of its own.
+
 - Desktop and mobile app: applied automatically by the mod in `hooks/`. Run `/alan-theme` to turn it off or on.
 - Terminal: run `/theme` and pick alan-theme (from `themes/alan-theme.json`). The window background is the terminal's own.
