@@ -1,7 +1,6 @@
 {
   "name": "alan",
-  "description": "Personal skills: clean-sessions, restore-sessions, skill-sync, my-styles, lessonify, free-up-space, my-rules; alan-theme; Resource Guard",
-  "version": "0.7.0",
-  "types": "./types/index.d.ts",
+  "description": "Personal skills: clean-sessions, restore-sessions, skill-sync, my-styles, lessonify, free-up-space, my-rules; alan-theme",
+  "version": "0.8.0",
   "author": { "name": "nakmiers" }
 }

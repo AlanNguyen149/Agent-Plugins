@@ -1,9 +1,14 @@
-// Works out alan-theme's colors once and writes them to the mod as plain data, so a
-// session has nothing to compute as it opens. Change a color here, then run:
+// Works out alan-theme's colors and draws its wallpaper once, and writes both to the
+// mod as plain data, so a session has nothing to compute as it opens. Change a color,
+// or ARRANGEMENT for another scatter of the logos, then run:
 //   node tools/theme/build.mjs
 import { writeFileSync } from 'node:fs'
 
 import { makeColors } from './make-colors.js'
+import { drawWallpaper, seedOf } from './wallpaper.ts'
+
+// Any words: other words strew the logos another way.
+const ARRANGEMENT = '3980607b-b271-42cb-988c-a738232025bf'
 
 const { theme, problems } = makeColors({
   label: 'alan-theme',
@@ -46,14 +51,18 @@ theme.inputs.dark = {
   'text-user-message': '#f2feff',
 }
 
-const file = new URL('../../plugins/alan/hooks/colors.ts', import.meta.url)
+const write = (name, text) =>
+  writeFileSync(
+    new URL(`../../plugins/alan/hooks/${name}`, import.meta.url),
+    `// Written by tools/theme/build.mjs. Change it there, not here.\n${text}\n`,
+  )
+const wallpaper = drawWallpaper(seedOf(ARRANGEMENT))
 
-writeFileSync(
-  file,
-  `// Written by tools/theme/build.mjs. Change the colors there, not here.
-import type { ThemeColors } from 'claude-code'
+write(
+  'colors.ts',
+  `import type { ThemeColors } from 'claude-code'
 
-export const COLORS: ThemeColors = ${JSON.stringify(theme, null, 2)}
-`,
+export const COLORS: ThemeColors = ${JSON.stringify(theme, null, 2)}`,
 )
-console.log(`${Object.keys(theme.inputs.dark).length} colors written`)
+write('wallpaper.ts', `export const WALLPAPER = '${wallpaper}'`)
+console.log(`${Object.keys(theme.inputs.dark).length} colors and a ${wallpaper.length} character wallpaper written`)

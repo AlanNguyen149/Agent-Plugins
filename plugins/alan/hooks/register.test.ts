@@ -51,3 +51,21 @@ test('a session starts without it once turned off', async ($, on) => {
 
   expect(calls.length).toBe(0)
 })
+
+test('the look is set before anything else a session starts', async ($, on) => {
+  const order: string[] = []
+  on('theme.set', () => {
+    order.push('look')
+    return { value: { isDrawn: true } } as any
+  })
+  on('command.register', (_: unknown, e: any) => {
+    order.push(e.name)
+    return { value: { command: e.name } } as any
+  })
+  on('store.get', () => ({ value: undefined }) as any)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start(START)
+
+  expect(order.slice(0, 2).join()).toBe('look,alan-theme')
+})

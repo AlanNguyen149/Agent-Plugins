@@ -1,14 +1,13 @@
 import type { Register, ThemeSetArgs } from 'claude-code'
 
 import { COLORS } from './colors.js'
-import { registerGuard, startGuard } from './guard.js'
-import { drawWallpaper, seedOf } from './wallpaper.js'
+import { WALLPAPER } from './wallpaper.js'
 
 // alan-theme for the desktop and mobile apps: Monokai with AnphaShop's turquoise
 // as the accent. The terminal uses themes/alan-theme.json.
 
-// The wallpaper: the owner's project logos. Nothing in it moves, so it costs one
-// drawing and then nothing.
+// The wallpaper: the owner's project logos, the same in every session and drawn
+// beforehand by tools/theme/build.mjs.
 const SCENE = 'logos'
 
 const LOOK: ThemeSetArgs = {
@@ -43,36 +42,27 @@ const LOOK: ThemeSetArgs = {
   },
 }
 
-// The last drawing, since a session asks for the same one again and again.
-let drawn = { id: '', source: '' }
-
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    // The look goes first: until it is set, the app shows its own colors.
+    if ((await $.store.get('isAlanThemeOff')) !== true) {
+      await $.theme.set(LOOK)
+    }
     await $.command.register({
       name: 'alan-theme',
       description: 'Turn alan-theme on or off',
     })
 
-    if ((await $.store.get('isAlanThemeOff')) !== true) {
-      await $.theme.set(LOOK)
-    }
-    await startGuard($).catch(() => undefined)
-
     return next(e)
   })
 
-  on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
+  on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.scene !== SCENE) {
       return next(e)
     }
-    const id = await $.session.id()
-
-    if (drawn.id !== id) {
-      drawn = { id, source: drawWallpaper(seedOf(id)) }
-    }
     const { Svg } = $.ui.resolve(e)
 
-    return <Svg source={drawn.source} alt="Project logos on a dark ground" />
+    return <Svg source={WALLPAPER} alt="Project logos on a dark ground" />
   })
 
   on('command.run', { command: 'alan-theme' }, async $ => {
@@ -90,6 +80,4 @@ export const register: Register = on => {
 
     return { text: 'alan-theme off (desktop and mobile).' }
   })
-
-  registerGuard(on)
 }

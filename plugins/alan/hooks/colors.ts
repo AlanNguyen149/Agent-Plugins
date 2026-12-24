@@ -1,4 +1,4 @@
-// Written by tools/theme/build.mjs. Change the colors there, not here.
+// Written by tools/theme/build.mjs. Change it there, not here.
 import type { ThemeColors } from 'claude-code'
 
 export const COLORS: ThemeColors = {
