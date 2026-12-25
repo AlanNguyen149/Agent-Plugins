@@ -31,6 +31,9 @@ PROJ = f"{H}/.claude/projects"
 SIDEBAR = f"{H}/.config/Claude/claude-code-sessions"
 CODEX = f"{H}/.codex"
 AG_DIRS = [f"{H}/.gemini/antigravity-cli", f"{H}/.gemini/antigravity"]
+# A transcript no sidebar entry points at is kept this long after its last write, even
+# with --keep-recent-min 0: a starting session writes it before its entry names it.
+NEW_SESSION_GRACE_MIN = 10
 
 
 def size(p):
@@ -89,24 +92,65 @@ def current_account(prefix=None):
     return best
 
 
-def claude_plan(mode, keep_recent_min, scope="any", account=None):
-    entries, keep, archived_cli = [], set(), set()
-    cur = current_account(account) if scope == "current" else None
-    if scope == "current":
-        print(f"[Claude]  active scope: current account only ({cur[:8]})")
-    for f in glob.glob(f"{SIDEBAR}/*/*/local_*.json"):
+_entry_cache = {}
+
+
+def read_entry(f):
+    """Sidebar entry as a dict, or None if the file is gone. The app may be rewriting it,
+    so retry, then stop: guessing here could delete the transcript of a live session."""
+    for _ in range(5):
         try:
-            d = json.load(open(f))
-        except Exception:
+            key = os.stat(f).st_mtime_ns
+            if f not in _entry_cache or _entry_cache[f][0] != key:
+                with open(f) as fh:
+                    _entry_cache[f] = (key, json.load(fh))
+            return _entry_cache[f][1]
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            time.sleep(0.2)
+    sys.exit(f"cannot read sidebar entry, stopping: {f}")
+
+
+def is_active(f, d, cur):
+    """Not archived, in the account that counts (cur None = any account)."""
+    return not d.get("isArchived") and (cur is None or f.split(os.sep)[-3] == cur)
+
+
+def sidebar_state(cur):
+    entries, keep, archived_cli, indexed = [], set(), set(), set()
+    for f in glob.glob(f"{SIDEBAR}/*/*/local_*.json"):
+        d = read_entry(f)
+        if d is None:
             continue
         entries.append((f, d))
         cli = d.get("cliSessionId")
         if not cli:
             continue
+        indexed.add(cli)
         if d.get("isArchived"):
             archived_cli.add(cli)
-        elif cur is None or f.split(os.sep)[-3] == cur:
+        elif is_active(f, d, cur):
             keep.add(cli)
+    return entries, keep, archived_cli, indexed
+
+
+def maybe_starting(cid, jl, indexed):
+    """Written moments ago and unknown to the sidebar: probably a session starting now."""
+    try:
+        return (cid not in indexed
+                and os.path.getmtime(jl) >= time.time() - NEW_SESSION_GRACE_MIN * 60)
+    except FileNotFoundError:
+        return False
+
+
+def claude_plan(mode, keep_recent_min, scope="any", account=None):
+    cur = current_account(account) if scope == "current" else None
+    if scope == "current":
+        if cur is None:
+            sys.exit("no Claude account found in the sidebar index; refusing")
+        print(f"[Claude]  active scope: current account only ({cur[:8]})")
+    entries, keep, archived_cli, indexed = sidebar_state(cur)
     cutoff = time.time() - keep_recent_min * 60
     recent = set()
     victims = []
@@ -114,17 +158,26 @@ def claude_plan(mode, keep_recent_min, scope="any", account=None):
         cid = os.path.basename(jl)[:-6]
         if cid in keep:
             continue
-        if os.path.getmtime(jl) >= cutoff:
+        if os.path.getmtime(jl) >= cutoff or maybe_starting(cid, jl, indexed):
             recent.add(cid)
             continue
         if mode == "archived" and cid not in archived_cli:
             continue
         victims.append((cid, jl))
-    return entries, keep | recent, recent, victims
+    return entries, keep | recent, recent, victims, cur
 
 
-def claude_apply(rm, entries, keep, victims, backup, apply, scope="any"):
+def claude_apply(rm, entries, keep, victims, backup, apply, scope="any", cur=None):
+    """Returns (sidebar entries removed, transcripts removed)."""
+    done = []
     for cid, jl in victims:
+        # sessions start while this runs, so look at the sidebar again before each delete
+        _, live, _, indexed = sidebar_state(cur)
+        if cid in live or maybe_starting(cid, jl, indexed):
+            keep = keep | {cid}
+            print(f"[Claude]  kept {cid}: became active during the run")
+            continue
+        done.append((cid, jl))
         base = jl[:-6]
         for p in (jl, base, base + ".desktop-released.json",
                   f"{H}/.claude/file-history/{cid}", f"{H}/.claude/session-env/{cid}"):
@@ -144,10 +197,15 @@ def claude_apply(rm, entries, keep, victims, backup, apply, scope="any"):
                 pass
     # archived sidebar entries whose transcript is now gone: back up, remove,
     # and leave a deleted_<uuid> tombstone exactly like the app does
-    gone = {c for c, _ in victims}
+    gone = {c for c, _ in done}
+    keep = keep | sidebar_state(cur)[1]
     n = 0
     removed_ids = {}
-    for f, d in entries:
+    for f, _ in entries:
+        d = read_entry(f)
+        # an active entry has no cliSessionId until its session has started: not stale
+        if d is None or is_active(f, d, cur):
+            continue
         cli = d.get("cliSessionId")
         stale = (scope == "current" and cli not in keep) or (
             d.get("isArchived") and cli not in keep and (cli in gone or not cli or
@@ -172,7 +230,7 @@ def claude_apply(rm, entries, keep, victims, backup, apply, scope="any"):
                 json.dump(j, open(ix, "w"))
             except Exception:
                 pass
-    return n
+    return n, done
 
 
 # ---------------------------------------------------------------- Codex
@@ -265,8 +323,8 @@ def main():
     ap.add_argument("--list", action="store_true", help="list every Claude transcript to delete")
     ap.add_argument("--sidebar-only", action="store_true",
                     help="keep EXACTLY the current account's active sidebar sessions: implies "
-                         "--scope current --keep-recent-min 0 (recently written transcripts "
-                         "that are not in the sidebar are deleted too)")
+                         "--scope current --keep-recent-min 0 (transcripts not in the sidebar "
+                         f"are deleted too, unless written in the last {NEW_SESSION_GRACE_MIN} min)")
     a = ap.parse_args()
     if a.sidebar_only:
         a.scope, a.keep_recent_min = "current", 0
@@ -278,20 +336,20 @@ def main():
 
     # Claude
     if a.claude != "none":
-        entries, keep, recent, victims = claude_plan(a.claude, a.keep_recent_min, a.scope, a.account)
+        entries, keep, recent, victims, cur = claude_plan(a.claude, a.keep_recent_min, a.scope, a.account)
         if not keep:
             sys.exit("no active Claude session found; refusing (would delete everything)")
         keep_sz = sum(size(j) + size(j[:-6]) for j in glob.glob(f"{PROJ}/*/*.jsonl")
                       if os.path.basename(j)[:-6] in keep)
-        before = rm.freed
-        n_side = claude_apply(rm, entries, keep, victims, backup, a.apply, a.scope)
-        print(f"[Claude]  delete {len(victims)} transcripts ({mb(rm.freed - before)}), "
-              f"keep {len(keep)} ({mb(keep_sz)}; {len(recent)} kept as recently written), "
-              f"remove {n_side} sidebar entries")
         if a.list:
             for cid, jl in sorted(victims, key=lambda v: os.path.getmtime(v[1])):
                 when = datetime.datetime.fromtimestamp(os.path.getmtime(jl)).strftime("%Y-%m-%d")
                 print(f"   {when}  {cid}  {os.path.basename(os.path.dirname(jl))}")
+        before = rm.freed
+        n_side, done = claude_apply(rm, entries, keep, victims, backup, a.apply, a.scope, cur)
+        print(f"[Claude]  delete {len(done)} transcripts ({mb(rm.freed - before)}), "
+              f"keep {len(keep)} ({mb(keep_sz)}; {len(recent)} kept as recently written), "
+              f"remove {n_side} sidebar entries")
     # Codex
     if not a.no_codex:
         running = codex_running()

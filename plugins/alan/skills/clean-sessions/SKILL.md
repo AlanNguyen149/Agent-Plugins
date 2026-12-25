@@ -54,14 +54,17 @@ python3 ${CLAUDE_SKILL_DIR}/clean_sessions.py --sidebar-only --no-codex --list
 
 It equals `--scope current --keep-recent-min 0`: archived and active sessions of every
 other account, and recently written transcripts that have no active sidebar entry in the
-current account, are all deleted. Without it the default 60 min protection keeps extra
+current account, are all deleted. Exception: a transcript no entry points at is kept for
+10 min after its last write, because it may be a session that is just starting. Without the
+preset, the default 60 min protection keeps extra
 orphan transcripts (a first pass left 59 kept vs 43 in the sidebar).
 
 Extra steps for this preset:
 - Run the apply, then count `find ~/.claude/projects -name '*.jsonl' | wc -l` and compare
   with the sidebar count (and titles, if a screenshot was given). The current session and
   "Side chat" entries stay because they are active in the account.
-- Warn that a live Claude Code window not in the sidebar would lose its transcript.
+- Warn that a live Claude Code window not in the sidebar would lose its transcript once it
+  has been idle for 10 min.
 - Codex: the script only removes archived threads (never active ones), and is skipped while
   Codex runs. Say so, and ask the owner to quit Codex if they want the archived ones gone.
 - Antigravity: report only; delete with `--antigravity` only if the owner says so.
@@ -143,7 +146,7 @@ The old confirm-first flow below is kept only for reference; do not follow it.
 | `--force` | run the Codex part even if a Codex process is running |
 | `--scope any\|current` | `any` (default): a session active under ANY account is kept. `current`: only the current account's active sessions are kept; entries and transcripts active only in old accounts (the usual reason deleted sessions "come back") are deleted, with tombstones |
 | `--account PREFIX` | with `--scope current`: pick the account dir (default: newest activity) |
-| `--sidebar-only` | shortcut for `--scope current --keep-recent-min 0` (keep exactly the current sidebar) |
+| `--sidebar-only` | shortcut for `--scope current --keep-recent-min 0` (keep the current sidebar, plus unindexed transcripts written in the last 10 min: sessions that are just starting) |
 | `--list` | list each Claude transcript to delete |
 
 ## Related
