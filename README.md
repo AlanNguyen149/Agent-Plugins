@@ -18,6 +18,7 @@ claude plugin install alan@agent-plugins
 | skill-sync | Mirror ~/.codex/skills into ~/.claude/skills |
 | my-styles | Apply personal conventions to new Next.js / Expo projects |
 | lessonify | Turn course material into an interactive HTML lesson |
+| feature-tour | Make an interactive how-to page for a feature: simplified real screens, simulations and use cases, designed anew for each subject |
 | free-up-space | Scan disk, show a tick-box list, clean only the ticked caches and report before/after |
 | my-rules | Apply, update or remove the owner's agent rules (CLAUDE.md / AGENTS.md) and a few Claude/Codex settings; idempotent and reversible |
 
