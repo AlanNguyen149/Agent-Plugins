@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { MonitorDetail, MonitorGpu } from '../types'
+import type { MonitorProcess } from '../types'
 
 // What one session uses: its own `claude` process and all that descends from it. The
 // engine lets no mod read /proc/<pid> itself, so one tiny `sh` does, with nothing but
-// builtins, and only for this session's processes: under 2 ms, where `ps` takes 15.
+// builtins, and only for this session's processes: a few ms, where `ps` takes 15.
 
 // Linux counts CPU time in hundredths of a second for every program that asks.
 const TICKS_PER_SECOND = 100
@@ -17,6 +17,9 @@ export type ProcessSample = {
   pid: number
   name: string
   ramKiB: number
+  swapKiB: number
+  // It holds the NVIDIA driver open. Only then is nvidia-smi worth asking.
+  isOnGpu: boolean
   // CPU time of its own, and of the children it has seen end.
   ownTicks: number
   endedTicks: number
@@ -24,18 +27,25 @@ export type ProcessSample = {
 
 export type Sample = { at: number; processes: ProcessSample[] }
 
-// A line for each process, the session's own first: the pages it holds alone, then its
-// `stat`. Shared program files are left out, so this is what closing it would free.
+// A line for each process, the session's own first: the pages it holds alone, its swap,
+// whether it is on the GPU, then its `stat`. Shared program files are left out, so the
+// pages are what closing it would free. $1 and $2 say whether to look for swap and GPU.
 const TREE = `
-pids=$PPID
+swap=$1 gpu=$2 pids=$PPID
 while [ -n "$pids" ]; do
   below=
   for pid in $pids; do
     [ "$pid" = $$ ] && continue
     { read -r stat </proc/$pid/stat && read -r _ held shared _ </proc/$pid/statm; } 2>/dev/null || continue
-    children=
+    children= swapped=0 driver=0
     { read -r children </proc/$pid/task/$pid/children; } 2>/dev/null
-    echo "$((held - shared)) $stat"
+    [ "$swap" = 1 ] && { while read -r key value _; do
+      [ "$key" = VmSwap: ] && { swapped=$value; break; }
+    done </proc/$pid/status; } 2>/dev/null
+    [ "$gpu" = 1 ] && for file in /proc/$pid/fd/*; do
+      [ "$file" -ef /dev/nvidiactl ] && { driver=1; break; }
+    done
+    echo "$((held - shared)) $swapped $driver $stat"
     below="$below $children"
   done
   set -- $below
@@ -46,7 +56,7 @@ done
 /** The name in brackets may itself hold spaces and brackets, so the fields count from the last one. */
 export const parseTree = (text: string): ProcessSample[] =>
   text.split('\n').flatMap(line => {
-    const [, pages, pid, name, rest] = /^(\d+) (\d+) \((.*)\) (.*)$/.exec(line) ?? []
+    const [, pages, swapKiB, driver, pid, name, rest] = /^(\d+) (\d+) ([01]) (\d+) \((.*)\) (.*)$/.exec(line) ?? []
 
     if (rest === undefined) {
       return []
@@ -58,13 +68,17 @@ export const parseTree = (text: string): ProcessSample[] =>
       pid: Number(pid),
       name: name ?? '?',
       ramKiB: Number(pages) * PAGE_KIB,
+      swapKiB: Number(swapKiB),
+      isOnGpu: driver === '1',
       ownTicks: at(11) + at(12),
       endedTicks: at(13) + at(14),
     }]
   })
 
-export async function readTree($: EngineInterface): Promise<ProcessSample[]> {
-  const { stdout } = await $.process.run(['sh', '-c', TREE], { timeoutMs: RUN_TIMEOUT_MS })
+export async function readTree($: EngineInterface, hasSwap: boolean, hasGpu: boolean): Promise<ProcessSample[]> {
+  const { stdout } = await $.process.run(['sh', '-c', TREE, 'sh', hasSwap ? '1' : '0', hasGpu ? '1' : '0'], {
+    timeoutMs: RUN_TIMEOUT_MS,
+  })
 
   return parseTree(stdout)
 }
@@ -86,17 +100,32 @@ export function cpuBetween(before: Sample | undefined, after: Sample, threads: n
   }
 }
 
-export const parseMachine = (meminfo: string): MonitorDetail['machine'] => {
+export const parseMemory = (meminfo: string) => {
   const mib = (name: string) =>
     Math.round(Number(new RegExp(`^${name}:\\s+(\\d+)`, 'm').exec(meminfo)?.[1] ?? 0) / 1024)
 
   return {
     ramMiB: mib('MemTotal'),
-    freeMiB: mib('MemAvailable'),
+    ramUsedMiB: mib('MemTotal') - mib('MemAvailable'),
     swapMiB: mib('SwapTotal'),
     swapUsedMiB: mib('SwapTotal') - mib('SwapFree'),
   }
 }
+
+export type MachineTicks = { busy: number; all: number }
+
+/** The first line of /proc/stat: user, nice, system, idle, iowait, irq, softirq, steal. */
+export const parseMachineTicks = (stat: string): MachineTicks => {
+  const ticks = (/^cpu +(.*)$/m.exec(stat)?.[1] ?? '').split(' ').slice(0, 8).map(Number)
+  const all = ticks.reduce((sum, one) => sum + one, 0)
+
+  return { all, busy: all - (ticks[3] ?? 0) - (ticks[4] ?? 0) }
+}
+
+export const machineCpu = (before: MachineTicks | undefined, after: MachineTicks) =>
+  before === undefined || after.all <= before.all
+    ? null
+    : Math.round(Math.max(0, (after.busy - before.busy) / (after.all - before.all)) * 100)
 
 // `0-15` or `0-3,8-11`.
 export const parseCpuList = (text: string) =>
@@ -148,56 +177,63 @@ async function nameThem($: EngineInterface, processes: ProcessSample[]) {
 }
 
 /** The heaviest processes, each named from its command line, which only the open pane needs. */
-export async function describe(
+export async function largestOf(
   $: EngineInterface,
-  before: Sample | undefined,
-  after: Sample,
-  threads: number,
-  machine: MonitorDetail['machine'],
-): Promise<MonitorDetail> {
-  const cpu = cpuBetween(before, after, threads)
-  const root = after.processes[0]?.pid
-  const largest = [...after.processes].sort((a, b) => b.ramKiB - a.ramKiB).slice(0, MAX_LISTED)
+  { processes }: Sample,
+  cpuOf: (one: ProcessSample) => number,
+): Promise<MonitorProcess[]> {
+  const root = processes[0]?.pid
+  const largest = [...processes].sort((a, b) => b.ramKiB - a.ramKiB).slice(0, MAX_LISTED)
   await nameThem($, largest.filter(one => one.pid !== root))
-  const processes = largest.map(one => ({
+
+  return largest.map(one => ({
     pid: one.pid,
     label: one.pid === root ? 'Claude (session này)' : (labels.get(labelKey(one)) ?? one.name),
     ramMiB: Math.round(one.ramKiB / 1024),
-    cpu: Math.round(cpu.of(one)),
+    cpu: Math.round(cpuOf(one)),
   }))
-
-  return {
-    ramMiB: Math.round(ramOf(after) / 1024),
-    cpu: Math.round(cpu.total),
-    processes,
-    processCount: after.processes.length,
-    // Rounded to 0.1 GiB: the machine's own figure never stands still.
-    machine: { ...machine, freeMiB: Math.round(machine.freeMiB / 102.4) * 102.4 },
-  }
 }
 
-export const ramOf = ({ processes }: Sample) => processes.reduce((sum, one) => sum + one.ramKiB, 0)
+export type GpuUse = { gpu: number; vramMiB: number }
 
-/** Asks nvidia-smi, the one thing here that starts a program and wakes the GPU: on a press alone. */
-export async function askGpu($: EngineInterface, pids: ReadonlySet<number>): Promise<MonitorGpu> {
-  const ask = (query: string) =>
-    $.process.run(['nvidia-smi', query, '--format=csv,noheader,nounits'], { timeoutMs: GPU_TIMEOUT_MS })
+/** `nvidia-smi pmon`, a row a process; a dash is a zero. The columns differ by driver, so the header names them. */
+export const parseGpuProcesses = (text: string, pids: ReadonlySet<number>): GpuUse => {
+  const lines = text.split('\n')
+  const columns = (lines.find(line => /^#\s*gpu\s/.test(line)) ?? '').slice(1).trim().split(/\s+/)
+  const [pid, share, memory] = ['pid', 'sm', 'fb'].map(name => columns.indexOf(name)) as [number, number, number]
 
-  try {
-    const apps = await ask('--query-compute-apps=pid,used_memory')
-    const card = await ask('--query-gpu=memory.used,memory.total')
-    const [usedMiB = NaN, totalMiB = NaN] = card.stdout.split('\n')[0]?.split(',').map(Number) ?? []
+  return lines
+    .filter(line => !line.startsWith('#'))
+    .map(line => line.trim().split(/\s+/))
+    .filter(cells => pids.has(Number(cells[pid])))
+    .reduce(
+      (sum, cells) => ({ gpu: sum.gpu + (Number(cells[share]) || 0), vramMiB: sum.vramMiB + (Number(cells[memory]) || 0) }),
+      { gpu: 0, vramMiB: 0 },
+    )
+}
 
-    if (apps.exitCode !== 0 || Number.isNaN(usedMiB + totalMiB)) {
-      return { kind: 'failed' }
-    }
-    const sessionMiB = apps.stdout
-      .split('\n')
-      .map(line => line.split(',').map(Number))
-      .reduce((sum, [pid = 0, mib = 0]) => sum + (pids.has(pid) ? mib || 0 : 0), 0)
+const NO_GPU: GpuUse = { gpu: 0, vramMiB: 0 }
 
-    return { kind: 'done', sessionMiB, usedMiB, totalMiB }
-  } catch {
-    return { kind: 'failed' }
+/** What the session has on the GPU. nvidia-smi is not started unless one of its processes is there. */
+export async function readSessionGpu($: EngineInterface, { processes }: Sample): Promise<GpuUse> {
+  const onGpu = processes.filter(one => one.isOnGpu)
+
+  if (onGpu.length === 0) {
+    return NO_GPU
   }
+  const { stdout } = await $.process.run(['nvidia-smi', 'pmon', '-c', '1', '-s', 'um'], { timeoutMs: GPU_TIMEOUT_MS })
+  const { gpu, vramMiB } = parseGpuProcesses(stdout, new Set(onGpu.map(one => one.pid)))
+
+  return { gpu: Math.min(100, gpu), vramMiB }
+}
+
+/** The whole GPU, for the open pane alone. */
+export async function readMachineGpu($: EngineInterface): Promise<GpuUse & { totalMiB: number }> {
+  const { stdout } = await $.process.run(
+    ['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits'],
+    { timeoutMs: GPU_TIMEOUT_MS },
+  )
+  const [gpu = 0, vramMiB = 0, totalMiB = 0] = (stdout.split('\n')[0] ?? '').split(',').map(cell => Number(cell) || 0)
+
+  return { gpu, vramMiB, totalMiB }
 }

@@ -1,31 +1,31 @@
 // The values the alan mod keeps in `$.state`, all of them the session monitor's.
 
+// Percentages are of the whole machine or of its GPU, sizes in MiB.
+export type MonitorUse = { cpu: number; ramMiB: number; gpu: number; vramMiB: number; swapMiB: number }
+
 // The row above the prompt. Rounded, so it is written, and drawn, only when it changes.
-export type MonitorLine = { ramMiB: number; cpu: number; level: 'ok' | 'warn' | 'bad' }
+export type MonitorLine = MonitorUse & { level: 'ok' | 'warn' | 'bad' }
 
 export type MonitorProcess = { pid: number; label: string; ramMiB: number; cpu: number }
 
 // What the pane shows; written only while the pane is open.
 export type MonitorDetail = {
-  ramMiB: number
-  cpu: number
+  session: MonitorUse
+  // `cpu` is null until a second sample tells how much was used since the first.
+  machine: Omit<MonitorUse, 'cpu'> & { cpu: number | null }
+  totals: { ramMiB: number; vramMiB: number; swapMiB: number }
   // The largest first.
   processes: MonitorProcess[]
   processCount: number
-  machine: { ramMiB: number; freeMiB: number; swapMiB: number; swapUsedMiB: number }
 }
-
-export type MonitorGpu =
-  | { kind: 'measuring' }
-  | { kind: 'failed' }
-  | { kind: 'done'; sessionMiB: number; usedMiB: number; totalMiB: number }
 
 declare module 'claude-code' {
   interface PluginState {
     alan: {
-      monitorLine: MonitorLine | null
-      monitorDetail: MonitorDetail | null
-      monitorGpu: MonitorGpu | null
+      // False until the session's start has read the person's choice.
+      isMonitorOn: boolean
+      monitorLine: Shaped<MonitorLine | null>
+      monitorDetail: Shaped<MonitorDetail | null>
       isMonitorAsking: boolean
     }
   }

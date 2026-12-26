@@ -108,6 +108,12 @@ export const register: Register = on => {
       description: 'Turn alan-theme or only its wallpaper on or off, or pick light or dark',
       argumentHint: '[background | light | dark | auto]',
     })
+    await $.command.register({
+      name: 'alan-monitor',
+      description: 'Turn the session monitor above the prompt on or off',
+      argumentHint: '[on | off]',
+      immediate: true,
+    })
     // Not waited for: a session opens no later for being measured.
     void startMonitor($)
 

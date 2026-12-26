@@ -3,8 +3,8 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { MonitorDetail, MonitorLine } from '../types'
 import { drawBar, drawDetail, levelOf } from './monitor-look.js'
-import { askGpu, cpuBetween, describe, parseCpuList, parseMachine, ramOf, readTree } from './monitor-measure.js'
-import type { Sample } from './monitor-measure.js'
+import { cpuBetween, largestOf, machineCpu, parseCpuList, parseMachineTicks, parseMemory, readMachineGpu, readSessionGpu, readTree } from './monitor-measure.js'
+import type { MachineTicks, Sample } from './monitor-measure.js'
 
 // The session monitor: a thin row above the prompt with what this session uses and two
 // buttons for the session skills, and a pane with the details. Each session measures
@@ -23,16 +23,19 @@ const CHILDREN_MS = 30_000
 const MIN_GAP_MS = 2_000
 const ASK_MS = 8_000
 
-const line = atom({ plugin: 'alan', key: 'monitorLine' } as const, null)
-const detail = atom({ plugin: 'alan', key: 'monitorDetail' } as const, null)
-const gpu = atom({ plugin: 'alan', key: 'monitorGpu' } as const, null)
+const isOn = atom({ plugin: 'alan', key: 'isMonitorOn' } as const, false)
+const line = atom({ plugin: 'alan', key: 'monitorLine' } as const, null, { shape: 'line-2' })
+const detail = atom({ plugin: 'alan', key: 'monitorDetail' } as const, null, { shape: 'detail-2' })
 const isAsking = atom({ plugin: 'alan', key: 'isMonitorAsking' } as const, false)
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-// Unset where there is no /proc to measure from, as on macOS.
+// Unset while the monitor is off, and where there is no /proc to measure from, as on
+// macOS: nothing is measured then, and no timer is set.
 let threads: number | undefined
+let hasGpu = false
 let last: Sample | undefined
+let lastTicks: MachineTicks | undefined
 let shownLine: MonitorLine | null = null
 let shownDetail: MonitorDetail | null = null
 let timer: Timer | undefined
@@ -45,10 +48,14 @@ const waiting = new Set<string>()
 function schedule($: EngineInterface) {
   timer?.cancel()
   timer = undefined
+
+  if (threads === undefined) {
+    return
+  }
   const isBusy = turns.size > 0
   const hasChildren = (last?.processes.length ?? 0) > 1
   const wait = isPaneOpen
-    ? isBusy || hasChildren ? PANE_BUSY_MS : PANE_IDLE_MS
+    ? shownDetail?.machine.cpu === null ? MIN_GAP_MS : isBusy || hasChildren ? PANE_BUSY_MS : PANE_IDLE_MS
     : isBusy ? TURN_MS : hasChildren ? CHILDREN_MS : undefined
 
   if (wait !== undefined) {
@@ -58,7 +65,9 @@ function schedule($: EngineInterface) {
 
 async function measure($: EngineInterface) {
   // The one under way sets the next timer.
-  if (threads === undefined || isMeasuring) {
+  const all = threads
+
+  if (all === undefined || isMeasuring) {
     return
   }
   isMeasuring = true
@@ -69,22 +78,39 @@ async function measure($: EngineInterface) {
     if (last !== undefined && at - last.at < MIN_GAP_MS && (!isPaneOpen || shownDetail !== null)) {
       return
     }
-    const [processes, meminfo] = await Promise.all([readTree($), $.fs.read('/proc/meminfo')])
-    const sample = { at, processes }
-    const machine = parseMachine(meminfo)
-    const ramMiB = ramOf(sample) / 1024
-    const next: MonitorLine = {
-      ramMiB: Math.round(ramMiB / 10) * 10,
-      cpu: Math.round(cpuBetween(last, sample, threads).total),
-      level: levelOf(ramMiB, machine.ramMiB),
+    const memory = parseMemory(await $.fs.read('/proc/meminfo'))
+    const sample = { at, processes: await readTree($, memory.swapUsedMiB > 0, hasGpu) }
+    const cpu = cpuBetween(last, sample, all)
+    const kib = (of: 'ramKiB' | 'swapKiB') => sample.processes.reduce((sum, one) => sum + one[of], 0) / 1024
+    const session = {
+      cpu: Math.round(cpu.total),
+      ramMiB: Math.round(kib('ramKiB') / 10) * 10,
+      swapMiB: Math.round(kib('swapKiB')),
+      ...(await readSessionGpu($, sample).catch(() => ({ gpu: 0, vramMiB: 0 }))),
     }
+    const next: MonitorLine = { ...session, level: levelOf(session.ramMiB, memory.ramMiB) }
 
     if (!isSame(next, shownLine)) {
       shownLine = next
       await update($, line, () => next)
     }
     if (isPaneOpen) {
-      const found = await describe($, last, sample, threads, machine)
+      const ticks = parseMachineTicks(await $.fs.read('/proc/stat'))
+      const card = hasGpu ? await readMachineGpu($).catch(() => undefined) : undefined
+      const found: MonitorDetail = {
+        session,
+        machine: {
+          cpu: machineCpu(lastTicks, ticks),
+          ramMiB: memory.ramUsedMiB,
+          swapMiB: memory.swapUsedMiB,
+          gpu: card?.gpu ?? 0,
+          vramMiB: card?.vramMiB ?? 0,
+        },
+        totals: { ramMiB: memory.ramMiB, swapMiB: memory.swapMiB, vramMiB: card?.totalMiB ?? 0 },
+        processes: await largestOf($, sample, cpu.of),
+        processCount: sample.processes.length,
+      }
+      lastTicks = ticks
 
       if (!isSame(found, shownDetail)) {
         shownDetail = found
@@ -102,15 +128,38 @@ async function measure($: EngineInterface) {
 
 // Called by the plugin's one `session.start` hook, in register.tsx.
 export async function startMonitor($: EngineInterface) {
+  if ((await $.store.get('isAlanMonitorOff')) === true) {
+    await update($, isOn, () => false)
+
+    return
+  }
+  await update($, isOn, () => true)
+
   try {
     threads = parseCpuList(await $.fs.read('/sys/devices/system/cpu/online'))
   } catch {
     // The row keeps its buttons and shows no figures.
     return
   }
+  hasGpu = await $.fs.exists('/dev/nvidiactl').catch(() => false)
   // After a reload the pane may still stand.
   isPaneOpen = (await $.ui.panes().catch(() => [])).some(pane => pane.id === PANE)
   await measure($)
+}
+
+async function stopMonitor($: EngineInterface) {
+  threads = undefined
+  timer?.cancel()
+  timer = undefined
+  last = undefined
+  shownLine = null
+  await setAsking($, false)
+  await update($, isOn, () => false)
+  await update($, line, () => null)
+
+  if (isPaneOpen) {
+    await toggle($)
+  }
 }
 
 async function toggle($: EngineInterface) {
@@ -121,8 +170,9 @@ async function toggle($: EngineInterface) {
     return
   }
   isPaneOpen = true
-  // A figure from an earlier opening would pass for the present one.
+  // Figures from an earlier opening would pass for the present ones.
   shownDetail = null
+  lastTicks = undefined
   await update($, detail, () => null)
   await $.ui.open({ id: PANE, title: 'Tài nguyên', columns: 44 })
   void measure($)
@@ -152,13 +202,26 @@ async function setAsking($: EngineInterface, value: boolean) {
   await update($, isAsking, () => value)
 }
 
-async function measureGpu($: EngineInterface) {
-  await update($, gpu, () => ({ kind: 'measuring' as const }))
-  const found = await askGpu($, new Set(last?.processes.map(one => one.pid)))
-  await update($, gpu, () => found)
-}
-
 export function registerMonitor(on: On) {
+  on('command.run', { command: 'alan-monitor' }, async ($, e) => {
+    const word = e.args.trim().toLowerCase()
+
+    if (word !== '' && word !== 'on' && word !== 'off') {
+      return { text: '/alan-monitor: bật hoặc tắt thanh giám sát. /alan-monitor on, off: chọn thẳng.' }
+    }
+    const isTurningOn = word === '' ? !(await read($, isOn)) : word === 'on'
+    await $.store.set('isAlanMonitorOff', !isTurningOn)
+
+    if (isTurningOn) {
+      await startMonitor($)
+
+      return { text: 'Đã bật thanh giám sát.' }
+    }
+    await stopMonitor($)
+
+    return { text: 'Đã tắt thanh giám sát, không còn đo gì. Gõ /alan-monitor để bật lại.' }
+  })
+
   on('turn.start', ($, e, next) => {
     turns.add(e.agentId ?? 'main')
     void measure($)
@@ -181,7 +244,7 @@ export function registerMonitor(on: On) {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey) {
+    if (e.props.hasSurvey || !(await read($, isOn))) {
       return next(e)
     }
     const kit = e.surface === 'desktop' ? $.ui.resolve(e) : undefined
@@ -201,6 +264,6 @@ export function registerMonitor(on: On) {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) =>
-    drawDetail($.ui.resolve(e), e.surface === 'terminal', await read($, detail), await read($, gpu), () => measureGpu($)),
+    drawDetail($.ui.resolve(e), e.surface === 'terminal', await read($, detail)),
   )
 }

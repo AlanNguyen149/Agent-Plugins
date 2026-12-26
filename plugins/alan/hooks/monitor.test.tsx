@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { cpuBetween, labelOf, parseCpuList, parseTree } from './monitor-measure.js'
+import { cpuBetween, labelOf, machineCpu, parseCpuList, parseGpuProcesses, parseMachineTicks, parseTree } from './monitor-measure.js'
 
 const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
 const SCROLL = { offset: 0, bodyRows: 20 }
@@ -17,20 +17,22 @@ const PANE = {
   props: { title: 'Tài nguyên', isFocused: false, bodyColumns: 44, placement: 'dock', scroll: SCROLL, view: {} },
 } as const
 
-type Process = { name: string; ramMiB: number; ticks: number; cmdline?: string }
+type Process = { name: string; ramMiB: number; ticks: number; cmdline?: string; swapMiB?: number; isOnGpu?: boolean }
 
 // A made-up machine beneath the plugin: 16 GiB, 16 threads, this session's `claude` as 100.
-const machine = (on: any, hasProc = true) => {
+const machine = (on: any, hasProc = true, stored: Record<string, unknown> = {}) => {
   const world = {
     processes: { 100: { name: 'claude', ramMiB: 300, ticks: 1000 } } as Record<number, Process>,
     measured: 0,
-    gpuAsks: 0,
+    gpuAsks: [] as string[],
+    swapUsedMiB: 0,
+    machineTicks: 0,
     commands: [] as string[],
     toasts: [] as string[],
     panes: [] as { id: string }[],
   }
   const clock = mock.clock(on, { now: 1_000_000 })
-  mock.store(on, {})
+  mock.store(on, stored)
   on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('theme.set', () => ({ value: { isDrawn: true } }))
@@ -39,25 +41,31 @@ const machine = (on: any, hasProc = true) => {
   on('fs.read', (_: unknown, { path }: any) => {
     if (!hasProc) throw new Error('ENOENT')
     if (path === '/sys/devices/system/cpu/online') return { value: '0-15\n' }
-    if (path === '/proc/meminfo') return { value: `MemTotal: ${16 * 1024 ** 2} kB\nMemAvailable: ${8 * 1024 ** 2} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n` }
+    if (path === '/proc/meminfo') return { value: `MemTotal: ${16 * 1024 ** 2} kB\nMemAvailable: ${8 * 1024 ** 2} kB\nSwapTotal: ${4 * 1024 ** 2} kB\nSwapFree: ${(4096 - world.swapUsedMiB) * 1024} kB\n` }
+    if (path === '/proc/stat') {
+      world.machineTicks += 100
+      return { value: `cpu  ${world.machineTicks} 0 0 ${world.machineTicks * 3} 0 0 0 0 0 0\ncpu0 1 1 1 1\n` }
+    }
     throw new Error('UNHELD')
   })
   on('process.run', (_: unknown, { argv }: any) => {
-    const isApps = argv[1].includes('apps')
     const answers: Record<string, () => string> = {
       sh: () => {
         world.measured += 1
-        return Object.entries(world.processes).map(([pid, one]) => `${one.ramMiB * 256} ${pid} (${one.name}) S 1 1 1 0 -1 0 0 0 0 0 ${one.ticks} 0 0 0 20 0\n`).join('')
+        return Object.entries(world.processes).map(([pid, one]) => `${one.ramMiB * 256} ${argv[4] === '1' ? (one.swapMiB ?? 0) * 1024 : 0} ${argv[5] === '1' && one.isOnGpu ? 1 : 0} ${pid} (${one.name}) S 1 1 1 0 -1 0 0 0 0 0 ${one.ticks} 0 0 0 20 0\n`).join('')
       },
       head: () => argv.slice(4).map((path: string) => `==> ${path} <==\n${world.processes[Number(path.split('/')[2])]?.cmdline ?? ''}\n`).join(''),
       'nvidia-smi': () => {
-        world.gpuAsks += 1
-        return isApps ? '200, 512\n999, 100\n' : '900, 8192\n'
+        world.gpuAsks.push(argv[1])
+        return argv[1] === 'pmon'
+          ? '# gpu         pid   type     sm    mem     fb    command \n# Idx           #    C/G      %      %     MB    name \n    0        200     C     35      4    512    python3\n    0        999     G     50      9    100    gnome-shell\n'
+          : '61, 900, 8192\n'
       },
     }
     const stdout = answers[argv[0]]?.() ?? ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
+  on('fs.exists', () => ({ value: hasProc }))
   on('command.run', (_: unknown, e: any) => {
     world.commands.push(e.command)
     return { text: '' }
@@ -88,7 +96,7 @@ test('the row shows what the session and its commands use', async ($, on) => {
   await clock.settle()
 
   const ui = await $.ui.mount(BAR)
-  expect((await ui.find({ type: 'Text', text: /RAM/ }))?.text).toBe('RAM 1.0 GB · CPU 0%')
+  expect((await ui.find({ type: 'Text', text: /RAM/ }))?.text).toBe('RAM 1.0 GB')
   await ui.unmount()
 })
 
@@ -120,7 +128,7 @@ test('it measures during a turn and stops after it', async ($, on) => {
   world.measured = 0
   await clock.advance(600_000)
   expect(world.measured).toBe(0)
-  expect(world.gpuAsks).toBe(0)
+  expect(world.gpuAsks.length).toBe(0)
 })
 
 test('a press opens the pane, a second one closes it and stops the timer', async ($, on) => {
@@ -150,21 +158,60 @@ test('a press opens the pane, a second one closes it and stops the timer', async
   await bar.unmount()
 })
 
-test('the GPU is asked on a press alone, and only this session is counted', async ($, on) => {
+test('the row shows GPU and swap when the session uses them, and leaves out what is zero', async ($, on) => {
   const { world, clock } = machine(on)
-  world.processes[200] = { name: 'python3', ramMiB: 700, ticks: 0 }
+  world.processes[200] = { name: 'python3', ramMiB: 700, ticks: 0, swapMiB: 20, isOnGpu: true }
+  world.swapUsedMiB = 100
+  await $.session.start(START)
+  await clock.settle()
+
+  const terminal = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  expect((await terminal.find({ key: 'monitor' }))?.text).toBe('RAM 1.0 GB · GPU 35% · VRAM 512 MB · Swap 20 MB')
+  await terminal.unmount()
+
+  world.processes[200] = { name: 'node', ramMiB: 700, ticks: 0 }
+  await clock.advance(30_000)
+  const later = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  expect((await later.find({ key: 'monitor' }))?.text).toBe('RAM 1.0 GB')
+  await later.unmount()
+})
+
+test('a session that is not on the GPU never starts nvidia-smi for the row', async ($, on) => {
+  const { world, clock } = machine(on)
+  await $.session.start(START)
+  await turnStart($)
+  await clock.advance(120_000)
+
+  expect(world.gpuAsks.length).toBe(0)
+})
+
+test('the open pane measures CPU, RAM, GPU and swap of the session and of the machine by itself', async ($, on) => {
+  const { world, clock } = machine(on)
+  world.processes[200] = { name: 'python3', ramMiB: 700, ticks: 0, swapMiB: 20, isOnGpu: true }
+  world.swapUsedMiB = 100
   await $.session.start(START)
   await clock.settle()
   const bar = await $.ui.mount(BAR)
   await bar.press({ key: 'monitor' })
   await clock.settle()
-  expect(world.gpuAsks).toBe(0)
+  // The machine's CPU needs a second sample, which follows on its own.
+  await clock.advance(3_000)
 
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.press({ key: 'gpu' })
-  await clock.settle()
-  expect((await pane.find({ type: 'Text', text: /cả máy/ }))?.text).toBe('Session 512 MB · cả máy 900 MB / 8.0 GB')
-  await pane.unmount()
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const pane = await $.ui.mount({ ...PANE, surface })
+    for (const text of ['0%', '1.0 GB / 16.0 GB', '35%', '512 MB / 8.0 GB', '20 MB / 4.0 GB', '25%', '8.0 GB / 16.0 GB', '61%', '900 MB / 8.0 GB', '100 MB / 4.0 GB']) {
+      expect(await pane.find({ type: 'Text', text: new RegExp(`^${text}$`) })).toBeDefined()
+    }
+    expect(await pane.find({ type: 'Button' })).toBeUndefined()
+    await pane.unmount()
+  }
+
+  await bar.press({ key: 'monitor' })
+  delete world.processes[200]
+  await clock.advance(60_000)
+  world.gpuAsks.length = 0
+  await clock.advance(600_000)
+  expect(world.gpuAsks.length).toBe(0)
   await bar.unmount()
 })
 
@@ -216,19 +263,88 @@ test('the row draws on every surface, and without /proc it keeps its buttons', a
     expect(await bar.find({ key: 'clean' })).toBeDefined()
     await bar.unmount()
   }
-  expect(world.gpuAsks).toBe(0)
+  expect(world.gpuAsks.length).toBe(0)
+})
+
+test('/alan-monitor takes the row and the pane away and stops measuring, then brings the row back', async ($, on) => {
+  const { world, clock } = machine(on)
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  world.processes[200] = { name: 'node', ramMiB: 700, ticks: 0 }
+  await $.session.start(START)
+  await clock.settle()
+  const bar = await $.ui.mount(BAR)
+  await bar.press({ key: 'monitor' })
+  await turnStart($)
+  await clock.settle()
+  await bar.unmount()
+
+  await $.command.run({ command: 'alan-monitor', args: '' } as any)
+  await clock.settle()
+  world.measured = 0
+  await turnComplete($)
+  await turnStart($)
+  await clock.advance(600_000)
+  expect(world.measured).toBe(0)
+  expect(world.panes.length).toBe(0)
+  const gone = await $.ui.mount(BAR)
+  expect(await gone.find({ key: 'monitor' })).toBeUndefined()
+  await gone.unmount()
+
+  await $.command.run({ command: 'alan-monitor', args: ' ON ' } as any)
+  await clock.settle()
+  const again = await $.ui.mount(BAR)
+  expect((await again.find({ type: 'Text', text: /RAM/ }))?.text).toBe('RAM 1.0 GB')
+  await again.unmount()
+})
+
+test('it stays off in the next session', async ($, on) => {
+  const { world, clock } = machine(on, true, { isAlanMonitorOff: true })
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  await $.session.start(START)
+  await turnStart($)
+  await clock.advance(600_000)
+
+  expect(world.measured).toBe(0)
+  const bar = await $.ui.mount(BAR)
+  expect(await bar.find({ key: 'monitor' })).toBeUndefined()
+  await bar.unmount()
+})
+
+test('an unknown word leaves it as it is', async ($, on) => {
+  const { clock } = machine(on)
+  await $.session.start(START)
+  await clock.settle()
+
+  await $.command.run({ command: 'alan-monitor', args: 'of' } as any)
+
+  const bar = await $.ui.mount(BAR)
+  expect(await bar.find({ key: 'monitor' })).toBeDefined()
+  await bar.unmount()
 })
 
 test('/proc is read right', async () => {
-  expect(parseTree('10 7 (a) b) S 1 7 7 0 -1 4 1 2 0 0 11 12 13 14 20 0 1 0 99\n\n')).toEqual([{ pid: 7, name: 'a) b', ramKiB: 40, ownTicks: 23, endedTicks: 27 }])
+  expect(parseTree('10 5 1 7 (a) b) S 1 7 7 0 -1 4 1 2 0 0 11 12 13 14 20 0 1 0 99\n\n')).toEqual([{ pid: 7, name: 'a) b', ramKiB: 40, swapKiB: 5, isOnGpu: true, ownTicks: 23, endedTicks: 27 }])
   expect(parseCpuList('0-3,8-11\n')).toBe(8)
+  expect(parseMachineTicks('cpu  10 1 4 80 5 0 0 0 7 0\ncpu0 9 9 9 9\n')).toEqual({ busy: 15, all: 100 })
+  expect(machineCpu({ busy: 15, all: 100 }, { busy: 65, all: 200 })).toBe(50)
+  expect(machineCpu(undefined, { busy: 15, all: 100 })).toBe(null)
+  // An idle process has dashes, and a newer driver has more columns.
+  expect(parseGpuProcesses('# gpu pid type sm mem enc dec jpg ofa fb ccpm command\n# Idx # C/G % % % % % % MB MB name\n 0 7 C+G - - - - - - 140 0 a\n 0 8 C 20 1 - - - - 60 0 b\n 0 9 C 70 1 - - - - 60 0 c\n', new Set([7, 8]))).toEqual({ gpu: 20, vramMiB: 200 })
   expect(labelOf('zsh', '/usr/bin/zsh\0-c\0source /home/x/.claude/shell-snapshots/s.sh && secret')).toBe('zsh (lệnh của Claude)')
   expect(labelOf('node', 'node\0-e\0secret()')).toBe('node')
   expect(labelOf('curl', 'curl\0-H\0token')).toBe('curl')
 })
 
 test('a command that ended between two samples still counts as CPU', async () => {
-  const one = { name: 'claude', ramKiB: 0 }
+  const one = { name: 'claude', ramKiB: 0, swapKiB: 0, isOnGpu: false }
   const before = { at: 0, processes: [{ ...one, pid: 1, ownTicks: 0, endedTicks: 0 }, { ...one, pid: 2, ownTicks: 100, endedTicks: 0 }] }
   const after = { at: 10_000, processes: [{ ...one, pid: 1, ownTicks: 0, endedTicks: 900 }] }
 
