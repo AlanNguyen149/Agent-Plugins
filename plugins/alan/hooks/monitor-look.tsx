@@ -184,11 +184,14 @@ const finePercent = (share: number) => {
 const UNUSED = 'Không dùng'
 const CARD = { borderStyle: 'round', borderColor: '#8b897640', backgroundColor: '#8b897614', paddingX: 'md', paddingY: 'sm' } as const
 
-export function drawDetail(ui: Ui, isTerminal: boolean, detail: MonitorDetail | null): RenderElement {
+export function drawDetail(ui: Ui, isTerminal: boolean, detail: MonitorDetail | 'failed' | null): RenderElement {
   const { Box, Text } = ui
 
   if (detail === null) {
     return <Text dimColor>Đang đo...</Text>
+  }
+  if (detail === 'failed') {
+    return <Text dimColor>Không đo được trên máy này.</Text>
   }
   const { session, machine, totals, processes } = detail
   const hidden = detail.processCount - processes.length
@@ -232,10 +235,10 @@ export function drawDetail(ui: Ui, isTerminal: boolean, detail: MonitorDetail | 
           {tile('RAM', sizeOf(session.ramMiB), `${finePercent(session.ramMiB / totals.ramMiB)} RAM của máy`)}
           {tile('CPU', `${session.cpu ?? 0}%`, 'tính trên mọi nhân')}
         </Box>
-        {(hasGpu || totals.swapMiB > 0) && (
+        {((hasGpu && detail.hasSessionGpu) || (totals.swapMiB > 0 && detail.hasSessionSwap)) && (
           <Box gap={isTerminal ? 1 : 'xs'}>
-            {hasGpu && tile('GPU', isOnGpu ? `${session.gpu}%` : UNUSED, `VRAM ${sizeOf(session.vramMiB)}`)}
-            {totals.swapMiB > 0 && tile('Swap', session.swapMiB > 0 ? sizeOf(session.swapMiB) : UNUSED, `${finePercent(session.swapMiB / totals.swapMiB)} swap của máy`)}
+            {hasGpu && detail.hasSessionGpu && tile('GPU', isOnGpu ? `${session.gpu}%` : UNUSED, `VRAM ${sizeOf(session.vramMiB)}`)}
+            {totals.swapMiB > 0 && detail.hasSessionSwap && tile('Swap', session.swapMiB > 0 ? sizeOf(session.swapMiB) : UNUSED, `${finePercent(session.swapMiB / totals.swapMiB)} swap của máy`)}
           </Box>
         )}
       </Box>

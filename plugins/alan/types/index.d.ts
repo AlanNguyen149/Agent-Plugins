@@ -14,6 +14,9 @@ export type MonitorDetail = {
   // `cpu` is null until a second sample tells how much was used since the first.
   machine: Omit<MonitorUse, 'cpu'> & { cpu: number | null }
   totals: { ramMiB: number; vramMiB: number; swapMiB: number }
+  // Whether the system tells what of the swap and of the GPU is this session's.
+  hasSessionSwap: boolean
+  hasSessionGpu: boolean
   // The largest first.
   processes: MonitorProcess[]
   processCount: number
@@ -28,7 +31,8 @@ declare module 'claude-code' {
       // False until the session's start has read the person's choice.
       isMonitorOn: boolean
       monitorLine: Shaped<MonitorLine | null>
-      monitorDetail: Shaped<MonitorDetail | null>
+      // `failed` where nothing can be measured.
+      monitorDetail: Shaped<MonitorDetail | 'failed' | null>
       monitorMenu: MonitorMenu
     }
   }

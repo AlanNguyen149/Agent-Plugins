@@ -1,6 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { cpuBetween, labelOf, machineCpu, parseCpuList, parseGpuProcesses, parseMachineTicks, parseTree } from './monitor-measure.js'
+import { machineCpu, parseCpuList, parseMachineTicks, parseTree } from './monitor-linux.js'
+import { parseMac } from './monitor-macos.js'
+import { argumentsOf, cpuBetween, labelOf, parseGpuProcesses } from './monitor-measure.js'
+import { parseWindows } from './monitor-windows.js'
 
 const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
 const SCROLL = { offset: 0, bodyRows: 20 }
@@ -17,16 +20,48 @@ const PANE = {
   props: { title: 'Tài nguyên', isFocused: false, bodyColumns: 44, placement: 'dock', scroll: SCROLL, view: {} },
 } as const
 
+// This session is 100 and runs a script, 101; the shell and `ps` that measure are not it.
+const MAC_ANSWER = `self 100 900
+    1     0   5000   0:10.00  0.0 /sbin/launchd
+  100     1 307200   0:12.50  4.0 /usr/local/bin/claude
+  101   100 716800   1:02.00 28.0 /opt/homebrew/bin/python3
+  900   100    900   0:00.01  0.0 /bin/sh
+  901   900   1200   0:00.01  0.0 /bin/ps
+  200     1 999999   9:00.00 48.0 /Applications/Other.app/Contents/MacOS/Other
+memsize 17179869184
+ncpu 8
+swap total = 4096.00M  used = 1024.00M  free = 3072.00M  (encrypted)
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                              262144.
+Pages active:                            100000.
+Pages inactive:                          262144.
+Pages speculative:                            0.
+Pages purgeable:                              0.
+`
+
+const WINDOWS_ANSWER = (isNamed: boolean) => [
+  'p|100|314572800|125000000|claude.exe|' + (isNamed ? 'claude.exe' : ''),
+  'p|101|734003200|620000000|node.exe|' + (isNamed ? '"C:\\Program Files\\nodejs\\node.exe" C:\\app\\server.js --key=abc' : ''),
+  'mem|16777216|8388608',
+  'swap|4096|1024',
+  'cpu|37',
+  'threads|8',
+  '',
+].join('\r\n')
+
 type Process = { name: string; ramMiB: number; ticks: number; cmdline?: string; swapMiB?: number; isOnGpu?: boolean }
 
 // A made-up machine beneath the plugin: 16 GiB, 16 threads, this session's `claude` as 100.
-const machine = (on: any, hasProc = true, stored: Record<string, unknown> = {}) => {
+const machine = (on: any, hasProc = true, stored: Record<string, unknown> = {}, platform = 'linux') => {
   const world = {
     processes: { 100: { name: 'claude', ramMiB: 300, ticks: 1000 } } as Record<number, Process>,
     measured: 0,
     gpuAsks: [] as string[],
     swapUsedMiB: 0,
     machineTicks: 0,
+    // What PowerShell and the macOS shell answer.
+    isAnswering: true,
+    hasNvidia: true,
     commands: [] as string[],
     toasts: [] as string[],
     panes: [] as { id: string }[],
@@ -34,6 +69,7 @@ const machine = (on: any, hasProc = true, stored: Record<string, unknown> = {}) 
   const clock = mock.clock(on, { now: 1_000_000 })
   mock.store(on, stored)
   on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
+  on('session.info', () => ({ value: { transcriptPath: '', platform, isHosted: false } }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('theme.set', () => ({ value: { isDrawn: true } }))
   on('turn.start', (_: unknown, e: any) => e)
@@ -50,8 +86,14 @@ const machine = (on: any, hasProc = true, stored: Record<string, unknown> = {}) 
   })
   on('process.run', (_: unknown, { argv }: any) => {
     const answers: Record<string, () => string> = {
+      powershell: () => {
+        world.measured += 1
+        return world.isAnswering ? WINDOWS_ANSWER(argv[4].startsWith('$named = $true')) : ''
+      },
+      ps: () => '  101 python3 /x/train.py --token=abc\n',
       sh: () => {
         world.measured += 1
+        if (argv[2].includes('vm_stat')) return world.isAnswering ? MAC_ANSWER : ''
         return Object.entries(world.processes).map(([pid, one]) => `${one.ramMiB * 256} ${argv[4] === '1' ? (one.swapMiB ?? 0) * 1024 : 0} ${argv[5] === '1' && one.isOnGpu ? 1 : 0} ${pid} (${one.name}) S 1 1 1 0 -1 0 0 0 0 0 ${one.ticks} 0 0 0 20 0\n`).join('')
       },
       head: () => argv.slice(4).map((path: string) => `==> ${path} <==\n${world.processes[Number(path.split('/')[2])]?.cmdline ?? ''}\n`).join(''),
@@ -63,7 +105,8 @@ const machine = (on: any, hasProc = true, stored: Record<string, unknown> = {}) 
       },
     }
     const stdout = answers[argv[0]]?.() ?? ''
-    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const exitCode = argv[0] === 'nvidia-smi' && !world.hasNvidia ? 1 : 0
+    return { value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('fs.exists', () => ({ value: hasProc }))
   on('command.run', (_: unknown, e: any) => {
@@ -374,6 +417,103 @@ test('an unknown word leaves it as it is', async ($, on) => {
   const bar = await $.ui.mount(BAR)
   expect(await bar.find({ key: 'monitor' })).toBeDefined()
   await bar.unmount()
+})
+
+test('on macOS it reads the session and the machine from ps, and says nothing of swap or GPU it cannot tell', async ($, on) => {
+  const { clock } = machine(on, true, {}, 'macos')
+  await $.session.start(START)
+  await clock.settle()
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  expect((await bar.find({ key: 'monitor' }))?.text).toBe('RAM 1.0 GB')
+  await bar.press({ key: 'monitor' })
+  await clock.settle()
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const text of ['1.0 GB', '10%', '8.0 GB / 16.0 GB', '1.0 GB / 4.0 GB', 'python3 train.py']) {
+    expect(await pane.find({ type: 'Text', text: new RegExp(`^${text}$`) })).toBeDefined()
+  }
+  for (const text of [/^Không dùng$/, /swap của máy/, /VRAM/, /abc/]) {
+    expect(await pane.find({ type: 'Text', text })).toBeUndefined()
+  }
+  await pane.unmount()
+  await bar.unmount()
+})
+
+test('on Windows it asks PowerShell, and far less often than Linux is read', async ($, on) => {
+  const { world, clock } = machine(on, true, {}, 'windows')
+  world.hasNvidia = false
+  await $.session.start(START)
+  await clock.settle()
+  await clock.advance(20_000)
+  await turnStart($)
+  await clock.settle()
+  world.measured = 0
+
+  await clock.advance(360_000)
+  expect(world.measured).toBe(6)
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  expect((await bar.find({ key: 'monitor' }))?.text).toBe('RAM 1.0 GB')
+  await bar.press({ key: 'monitor' })
+  await clock.settle()
+  await clock.advance(10_000)
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const text of ['1.0 GB', '37%', '8.0 GB / 16.0 GB', '1.0 GB / 4.0 GB', 'node server.js']) {
+    expect(await pane.find({ type: 'Text', text: new RegExp(`^${text}$`) })).toBeDefined()
+  }
+  expect(await pane.find({ type: 'Text', text: /abc/ })).toBeUndefined()
+  await pane.unmount()
+  await bar.unmount()
+})
+
+test('where nothing can be measured, the pane says so', async ($, on) => {
+  const { world, clock } = machine(on, true, {}, 'unknown')
+  await $.session.start(START)
+  await clock.settle()
+  const bar = await $.ui.mount(BAR)
+  await bar.press({ key: 'monitor' })
+  await clock.settle()
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ type: 'Text', text: /Không đo được/ })).toBeDefined()
+  expect(world.measured).toBe(0)
+  await pane.unmount()
+  await bar.unmount()
+})
+
+test('a system that does not answer leaves the pane saying so, then recovers', async ($, on) => {
+  const { world, clock } = machine(on, true, {}, 'macos')
+  world.isAnswering = false
+  await $.session.start(START)
+  await clock.settle()
+  const bar = await $.ui.mount(BAR)
+  await bar.press({ key: 'monitor' })
+  await clock.settle()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ type: 'Text', text: /Không đo được/ })).toBeDefined()
+
+  world.isAnswering = true
+  await clock.advance(20_000)
+  expect(await pane.find({ type: 'Text', text: /Không đo được/ })).toBeUndefined()
+  await pane.unmount()
+  await bar.unmount()
+})
+
+test('macOS and Windows are read right', async () => {
+  const mac = parseMac(MAC_ANSWER)
+  expect(mac.processes.map(one => [one.pid, one.name, one.ramKiB, one.ownTicks])).toEqual([[100, 'claude', 307200, 1250], [101, 'python3', 716800, 6200]])
+  expect(mac.memory).toEqual({ ramMiB: 16384, ramUsedMiB: 8192, swapMiB: 4096, swapUsedMiB: 1024 })
+  expect([mac.threads, mac.cpu]).toEqual([8, 10])
+
+  const windows = parseWindows(WINDOWS_ANSWER(false), true)
+  expect(windows.processes.map(one => [one.pid, one.name, one.ramKiB, one.ownTicks, one.isOnGpu])).toEqual([[100, 'claude', 307200, 1250, false], [101, 'node', 716800, 6200, true]])
+  expect(windows.memory).toEqual({ ramMiB: 16384, ramUsedMiB: 8192, swapMiB: 4096, swapUsedMiB: 1024 })
+  expect(parseWindows('', false).processes).toEqual([])
+  expect(labelOf('node', argumentsOf('"C:\\Program Files\\nodejs\\node.exe" C:\\app\\server.js'))).toBe('node server.js')
+  expect(labelOf('bash', argumentsOf('bash -c "curl -H token"'))).toBe('bash')
+  expect(labelOf('node', argumentsOf('node https://u:p@host/x.js'))).toBe('node')
 })
 
 test('/proc is read right', async () => {

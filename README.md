@@ -34,7 +34,23 @@ A small cluster above the prompt's right corner, from the mod in `hooks/`.
 
 Run `/alan-monitor` to turn it off or on, or `/alan-monitor on` or `off`. It works at once in the session where it is typed, also during a turn, and in every session started after it; other open sessions keep what they have. While off, nothing is measured.
 
-It is made to cost next to nothing. Each session measures only itself, with one tiny `sh` that takes a few milliseconds: every 10 seconds during a turn, every 30 while a command still runs after it, every 3 to 15 with the pane open, and never while the session is idle. `nvidia-smi` runs only while the pane is open or a process of the session is on the GPU. RAM leaves out files shared with other programs; CPU is a share of the whole machine. The figures need Linux, and the GPU's an NVIDIA card; elsewhere the three dots stay.
+It is made to cost next to nothing. Each session measures only itself, and never while it is idle with no command running and the pane closed. `nvidia-smi` runs only while the pane is open or the session may be on the GPU. CPU is a share of the whole machine.
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Read with | one tiny `sh` over `/proc` | one `sh` with `ps`, `sysctl`, `vm_stat` | PowerShell |
+| During a turn, every | 10 s | 15 s | 60 s |
+| While a command still runs after it, every | 30 s | 45 s | 3 min |
+| With the pane open, every | 3 to 15 s | 5 to 15 s | 10 to 30 s |
+| Session's RAM and CPU | yes | yes | yes |
+| Session's swap | yes | not told | not told |
+| Session's GPU | NVIDIA | no | NVIDIA, often not told |
+| Machine's RAM, CPU and swap | yes | yes | yes |
+| Machine's GPU | NVIDIA | no | NVIDIA |
+
+On macOS and Windows a command that starts and ends between two measurements is not counted, and RAM includes files shared with other programs, which Linux leaves out. **macOS and Windows have been tested with made-up answers only, never on a real machine.**
+
+The `restore-sessions` and `clean-sessions` commands behind the three dots are written for Linux.
 
 ### Theme: alan-theme
 

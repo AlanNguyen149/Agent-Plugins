@@ -3,8 +3,11 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { MonitorDetail, MonitorLine, MonitorMenu } from '../types'
 import { drawBar, drawDetail, levelOf } from './monitor-look.js'
-import { cpuBetween, largestOf, machineCpu, parseCpuList, parseMachineTicks, parseMemory, readMachineGpu, readSessionGpu, readTree } from './monitor-measure.js'
+import { machineCpu } from './monitor-linux.js'
+import { cpuBetween, readMachineGpu, readSessionGpu } from './monitor-measure.js'
 import type { MachineTicks, Sample } from './monitor-measure.js'
+import { findSystem, largestOf, PACES, readSystem } from './monitor-system.js'
+import type { Found } from './monitor-system.js'
 
 // The session monitor: a small cluster above the prompt's right corner with what this
 // session uses and a menu of the session skills, and a pane with the details. Each
@@ -15,27 +18,19 @@ const PANE = 'alan-monitor'
 const RESTORE = 'alan:restore-sessions'
 const CLEAN = 'alan:clean-sessions'
 
-const PANE_BUSY_MS = 3_000
-const PANE_IDLE_MS = 15_000
-const TURN_MS = 10_000
-// Idle, but a server or another command of the session still runs.
-const CHILDREN_MS = 30_000
-// Closer together, the CPU figure is noise.
-const MIN_GAP_MS = 2_000
 // An open menu closes by itself.
 const MENU_MS = 8_000
 
 const isOn = atom({ plugin: 'alan', key: 'isMonitorOn' } as const, false)
 const line = atom({ plugin: 'alan', key: 'monitorLine' } as const, null, { shape: 'line-2' })
-const detail = atom({ plugin: 'alan', key: 'monitorDetail' } as const, null, { shape: 'detail-2' })
+const detail = atom({ plugin: 'alan', key: 'monitorDetail' } as const, null, { shape: 'detail-3' })
 const menu = atom({ plugin: 'alan', key: 'monitorMenu' } as const, 'closed')
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-// Unset while the monitor is off, and where there is no /proc to measure from, as on
-// macOS: nothing is measured then, and no timer is set.
-let threads: number | undefined
-let hasGpu = false
+// Unset while the monitor is off, and where the system cannot be read: nothing is
+// measured then, and no timer is set.
+let found: Found | undefined
 let last: Sample | undefined
 let lastTicks: MachineTicks | undefined
 let shownLine: MonitorLine | null = null
@@ -51,14 +46,15 @@ function schedule($: EngineInterface) {
   timer?.cancel()
   timer = undefined
 
-  if (threads === undefined) {
+  if (found === undefined) {
     return
   }
+  const pace = PACES[found.system]
   const isBusy = turns.size > 0
   const hasChildren = (last?.processes.length ?? 0) > 1
   const wait = isPaneOpen
-    ? shownDetail?.machine.cpu === null ? MIN_GAP_MS : isBusy || hasChildren ? PANE_BUSY_MS : PANE_IDLE_MS
-    : isBusy ? TURN_MS : hasChildren ? CHILDREN_MS : undefined
+    ? shownDetail === null || shownDetail.machine.cpu === null ? pace.gap : isBusy || hasChildren ? pace.paneBusy : pace.paneIdle
+    : isBusy ? pace.turn : hasChildren ? pace.children : undefined
 
   if (wait !== undefined) {
     timer = $.clock.after(wait, () => void measure($))
@@ -67,9 +63,9 @@ function schedule($: EngineInterface) {
 
 async function measure($: EngineInterface) {
   // The one under way sets the next timer.
-  const all = threads
+  const host = found
 
-  if (all === undefined || isMeasuring) {
+  if (host === undefined || isMeasuring) {
     return
   }
   isMeasuring = true
@@ -77,12 +73,15 @@ async function measure($: EngineInterface) {
   try {
     const at = await $.clock.now()
 
-    if (last !== undefined && at - last.at < MIN_GAP_MS && (!isPaneOpen || shownDetail !== null)) {
+    if (last !== undefined && at - last.at < PACES[host.system].gap && (!isPaneOpen || shownDetail !== null)) {
       return
     }
-    const memory = parseMemory(await $.fs.read('/proc/meminfo'))
-    const sample = { at, processes: await readTree($, memory.swapUsedMiB > 0, hasGpu) }
-    const cpu = cpuBetween(last, sample, all)
+    // The pane may be opened while this is read: it then waits for the next one, which is soon.
+    const isDetailed = isPaneOpen
+    const reading = await readSystem($, host, isDetailed)
+    const { memory } = reading
+    const sample = { at, processes: reading.processes }
+    const cpu = cpuBetween(last, sample, reading.threads ?? host.threads)
     const kib = (of: 'ramKiB' | 'swapKiB') => sample.processes.reduce((sum, one) => sum + one[of], 0) / 1024
     const session = {
       cpu: Math.round(cpu.total),
@@ -96,32 +95,37 @@ async function measure($: EngineInterface) {
       shownLine = next
       await update($, line, () => next)
     }
-    if (isPaneOpen) {
-      const ticks = parseMachineTicks(await $.fs.read('/proc/stat'))
-      const card = hasGpu ? await readMachineGpu($).catch(() => undefined) : undefined
-      const found: MonitorDetail = {
+    if (isDetailed && isPaneOpen) {
+      const card = host.hasGpu ? await readMachineGpu($).catch(() => undefined) : undefined
+      const shown: MonitorDetail = {
         session,
         machine: {
-          cpu: machineCpu(lastTicks, ticks),
+          cpu: reading.ticks === undefined ? (reading.cpu ?? null) : machineCpu(lastTicks, reading.ticks),
           ramMiB: memory.ramUsedMiB,
           swapMiB: memory.swapUsedMiB,
           gpu: card?.gpu ?? 0,
           vramMiB: card?.vramMiB ?? 0,
         },
         totals: { ramMiB: memory.ramMiB, swapMiB: memory.swapMiB, vramMiB: card?.totalMiB ?? 0 },
-        processes: await largestOf($, sample, cpu.of),
+        hasSessionSwap: host.system === 'linux',
+        // Windows' nvidia-smi often says nothing of a process, so a zero there is no news.
+        hasSessionGpu: host.system === 'linux' || session.gpu + session.vramMiB > 0,
+        processes: await largestOf($, host.system, sample, cpu.of),
         processCount: sample.processes.length,
       }
-      lastTicks = ticks
+      lastTicks = reading.ticks
 
-      if (!isSame(found, shownDetail)) {
-        shownDetail = found
-        await update($, detail, () => found)
+      if (!isSame(shown, shownDetail)) {
+        shownDetail = shown
+        await update($, detail, () => shown)
       }
     }
     last = sample
   } catch {
-    // The next one may do better.
+    // The next one may do better; a pane with nothing to show says so meanwhile.
+    if (isPaneOpen && shownDetail === null) {
+      await update($, detail, () => 'failed' as const)
+    }
   } finally {
     isMeasuring = false
     schedule($)
@@ -136,21 +140,15 @@ export async function startMonitor($: EngineInterface) {
     return
   }
   await update($, isOn, () => true)
-
-  try {
-    threads = parseCpuList(await $.fs.read('/sys/devices/system/cpu/online'))
-  } catch {
-    // The row keeps its menu and shows no figures.
-    return
-  }
-  hasGpu = await $.fs.exists('/dev/nvidiactl').catch(() => false)
+  // Where the system cannot be read, the row keeps its menu and shows no figures.
+  found = await findSystem($)
   // After a reload the pane may still stand.
   isPaneOpen = (await $.ui.panes().catch(() => [])).some(pane => pane.id === PANE)
   await measure($)
 }
 
 async function stopMonitor($: EngineInterface) {
-  threads = undefined
+  found = undefined
   timer?.cancel()
   timer = undefined
   last = undefined
@@ -177,6 +175,10 @@ async function toggle($: EngineInterface) {
   lastTicks = undefined
   await update($, detail, () => null)
   await $.ui.open({ id: PANE, title: 'Tài nguyên', columns: 44 })
+
+  if (found === undefined) {
+    await update($, detail, () => 'failed' as const)
+  }
   void measure($)
 }
 

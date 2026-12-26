@@ -1,7 +1,7 @@
 {
   "name": "alan",
   "description": "Personal skills: clean-sessions, restore-sessions, skill-sync, my-styles, lessonify, feature-tour, free-up-space, my-rules; alan-theme; session monitor",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "types": "./types/index.d.ts",
   "author": { "name": "nakmiers" }
 }
