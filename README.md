@@ -25,6 +25,15 @@ claude plugin install alan@agent-plugins
 Note: clean-sessions deletes data irreversibly and, by its standing rule, runs without asking.
 free-up-space never deletes without a tick, and keeps trash and Docker behind an extra confirmation.
 
+### Session monitor
+
+A thin row above the prompt, from the mod in `hooks/`.
+
+- Left: the RAM and CPU this session uses, its `claude` process and every command it started. Press it to open or close a pane at the right with its largest processes, the whole machine's RAM and swap, and the GPU's memory.
+- Right: two icon buttons that run `/alan:restore-sessions` and `/alan:clean-sessions`. Cleaning cannot be undone, so it asks once more first. While Claude works, a pressed command waits for the turn to end.
+
+It is made to cost next to nothing. Each session measures only itself, with one tiny `sh` that takes a few milliseconds: every 10 seconds during a turn, every 30 while a command still runs after it, every 3 to 15 with the pane open, and never while the session is idle. `nvidia-smi` runs only on a press of "Đo GPU". RAM leaves out swapped memory and files shared with other programs; CPU is a share of the whole machine. The figures need Linux; elsewhere the buttons stay.
+
 ### Theme: alan-theme
 
 Monokai with AnphaShop's turquoise as the accent, in dark and light.

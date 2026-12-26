@@ -2,6 +2,7 @@ import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import { appLaunch } from './app-launch.js'
 import { COLORS } from './colors.js'
+import { registerMonitor, startMonitor } from './monitor.js'
 import { drawWallpaper, seedOf } from './wallpaper.js'
 
 // alan-theme for the desktop and mobile apps: Monokai with AnphaShop's turquoise
@@ -93,6 +94,8 @@ const USAGE = [
 ].join('\n')
 
 export const register: Register = on => {
+  registerMonitor(on)
+
   on('session.start', async ($, e, next) => {
     // The look goes first: until it is set, the app shows its own colors.
     const choices = await readChoices($)
@@ -105,6 +108,8 @@ export const register: Register = on => {
       description: 'Turn alan-theme or only its wallpaper on or off, or pick light or dark',
       argumentHint: '[background | light | dark | auto]',
     })
+    // Not waited for: a session opens no later for being measured.
+    void startMonitor($)
 
     return next(e)
   })
