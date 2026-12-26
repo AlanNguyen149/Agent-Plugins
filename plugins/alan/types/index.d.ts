@@ -19,6 +19,9 @@ export type MonitorDetail = {
   processCount: number
 }
 
+// The row's right end: the figures, the two commands, or the question before cleaning.
+export type MonitorMenu = 'closed' | 'open' | 'ask'
+
 declare module 'claude-code' {
   interface PluginState {
     alan: {
@@ -26,7 +29,7 @@ declare module 'claude-code' {
       isMonitorOn: boolean
       monitorLine: Shaped<MonitorLine | null>
       monitorDetail: Shaped<MonitorDetail | null>
-      isMonitorAsking: boolean
+      monitorMenu: MonitorMenu
     }
   }
 }

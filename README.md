@@ -27,14 +27,14 @@ free-up-space never deletes without a tick, and keeps trash and Docker behind an
 
 ### Session monitor
 
-A thin row above the prompt, from the mod in `hooks/`.
+A small cluster above the prompt's right corner, from the mod in `hooks/`.
 
-- The row: the RAM, CPU, GPU, VRAM and swap this session uses, its `claude` process and every command it started; one that is zero is left out. Press anywhere on it to open or close a pane at the right with the same figures for the session and for the whole machine, and the session's largest processes when Claude is not alone.
-- Its two tiles at the right run `/alan:restore-sessions` and `/alan:clean-sessions`. Cleaning cannot be undone, so it asks once more first. While Claude works, a pressed command waits for the turn to end.
+- The figures: the RAM, CPU, GPU, VRAM and swap this session uses, its `claude` process and every command it started, each behind an icon (words in a terminal); one that is zero is left out. Press them to open or close a pane at the right with the same figures for the session and for the whole machine, and the session's largest processes when Claude is not alone.
+- The three dots show `/alan:restore-sessions` and `/alan:clean-sessions` in place of the figures, for 8 seconds. Cleaning cannot be undone, so it asks once more first. While Claude works, a pressed command waits for the turn to end.
 
 Run `/alan-monitor` to turn it off or on, or `/alan-monitor on` or `off`. It works at once in the session where it is typed, also during a turn, and in every session started after it; other open sessions keep what they have. While off, nothing is measured.
 
-It is made to cost next to nothing. Each session measures only itself, with one tiny `sh` that takes a few milliseconds: every 10 seconds during a turn, every 30 while a command still runs after it, every 3 to 15 with the pane open, and never while the session is idle. `nvidia-smi` runs only while the pane is open or a process of the session is on the GPU. RAM leaves out files shared with other programs; CPU is a share of the whole machine. The figures need Linux, and the GPU's an NVIDIA card; elsewhere the buttons stay.
+It is made to cost next to nothing. Each session measures only itself, with one tiny `sh` that takes a few milliseconds: every 10 seconds during a turn, every 30 while a command still runs after it, every 3 to 15 with the pane open, and never while the session is idle. `nvidia-smi` runs only while the pane is open or a process of the session is on the GPU. RAM leaves out files shared with other programs; CPU is a share of the whole machine. The figures need Linux, and the GPU's an NVIDIA card; elsewhere the three dots stay.
 
 ### Theme: alan-theme
 

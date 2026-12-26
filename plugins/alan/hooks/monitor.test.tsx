@@ -96,7 +96,7 @@ test('the row shows what the session and its commands use', async ($, on) => {
   await clock.settle()
 
   const ui = await $.ui.mount(BAR)
-  expect((await ui.find({ type: 'Text', text: /RAM/ }))?.text).toBe('RAM 1.0 GB')
+  expect((await ui.find({ type: 'Text', text: /GB/ }))?.text).toBe('1.0 GB')
   await ui.unmount()
 })
 
@@ -225,52 +225,88 @@ test('the open pane measures CPU, RAM, GPU and swap of the session and of the ma
   await bar.unmount()
 })
 
-test('restore runs at once, clean only after a second press', async ($, on) => {
+test('the commands wait behind the three dots; restore runs at once, clean only after a question', async ($, on) => {
+  const { world, clock } = machine(on)
+  await $.session.start(START)
+  await clock.settle()
+
+  for (const surface of ['desktop', 'terminal'] as const) {
+    world.commands.length = 0
+    const bar = await $.ui.mount({ ...BAR, surface })
+    expect(await bar.find({ key: 'restore' })).toBeUndefined()
+    expect(await bar.find({ key: 'clean' })).toBeUndefined()
+
+    await bar.press({ key: 'menu' })
+    await bar.press({ key: 'restore' })
+    await clock.settle()
+    expect(world.commands.join()).toBe('alan:restore-sessions')
+    expect(await bar.find({ key: 'restore' })).toBeUndefined()
+
+    await bar.press({ key: 'menu' })
+    await bar.press({ key: 'clean' })
+    await clock.settle()
+    expect(world.commands.length).toBe(1)
+    await bar.press({ key: 'menu' })
+    expect(await bar.find({ key: 'clean-yes' })).toBeUndefined()
+    expect(await bar.find({ key: 'monitor' })).toBeDefined()
+
+    await bar.press({ key: 'menu' })
+    await bar.press({ key: 'clean' })
+    await bar.press({ key: 'clean-yes' })
+    await clock.settle()
+    expect(world.commands.join()).toBe('alan:restore-sessions,alan:clean-sessions')
+    await bar.unmount()
+  }
+})
+
+test('on the desktop, a link over each button does what the button does', async ($, on) => {
   const { world, clock } = machine(on)
   await $.session.start(START)
   await clock.settle()
   const bar = await $.ui.mount(BAR)
+  const href = 'https://github.com/NaKMiers/agent-plugins#session-monitor'
 
-  await bar.press({ key: 'restore' })
+  await bar.press({ key: 'monitor-link', link: { href } })
   await clock.settle()
-  expect(world.commands.join()).toBe('alan:restore-sessions')
+  expect(world.panes.length).toBe(1)
 
-  await bar.press({ key: 'clean' })
+  await bar.press({ key: 'menu-link', link: { href } })
+  await bar.press({ key: 'clean-link', link: { href } })
   await clock.settle()
-  expect(world.commands.length).toBe(1)
-  await bar.press({ key: 'clean-no' })
-  expect(await bar.find({ key: 'clean-yes' })).toBeUndefined()
-
-  await bar.press({ key: 'clean' })
-  await bar.press({ key: 'clean-yes' })
+  expect(world.commands.length).toBe(0)
+  await bar.press({ key: 'clean-yes-link', link: { href } })
   await clock.settle()
-  expect(world.commands.join()).toBe('alan:restore-sessions,alan:clean-sessions')
+  expect(world.commands.join()).toBe('alan:clean-sessions')
   await bar.unmount()
+
+  const terminal = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  expect(await terminal.find({ type: 'Markdown' })).toBeUndefined()
+  await terminal.unmount()
 })
 
-test('the question goes away by itself', async ($, on) => {
+test('an open menu closes by itself', async ($, on) => {
   const { clock } = machine(on)
   await $.session.start(START)
   await clock.settle()
   const bar = await $.ui.mount(BAR)
-  await bar.press({ key: 'clean' })
-  expect(await bar.find({ key: 'clean-yes' })).toBeDefined()
+  await bar.press({ key: 'menu' })
+  expect(await bar.find({ key: 'clean' })).toBeDefined()
 
   await clock.advance(9_000)
 
-  expect(await bar.find({ key: 'clean-yes' })).toBeUndefined()
+  expect(await bar.find({ key: 'clean' })).toBeUndefined()
   await bar.unmount()
 })
 
-test('the row draws on every surface, and without /proc it keeps its buttons', async ($, on) => {
+test('the row draws on every surface, and without /proc it keeps its menu', async ($, on) => {
   const { world, clock } = machine(on, false)
   await $.session.start(START)
   await clock.settle()
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const bar = await $.ui.mount({ ...BAR, surface })
-    expect(await bar.find({ key: 'restore' })).toBeDefined()
-    expect(await bar.find({ key: 'clean' })).toBeDefined()
+    expect(await bar.find({ key: 'monitor' })).toBeDefined()
+    expect(await bar.find({ key: 'menu' })).toBeDefined()
     await bar.unmount()
   }
   expect(world.gpuAsks.length).toBe(0)
@@ -307,7 +343,7 @@ test('/alan-monitor takes the row and the pane away and stops measuring, then br
   await $.command.run({ command: 'alan-monitor', args: ' ON ' } as any)
   await clock.settle()
   const again = await $.ui.mount(BAR)
-  expect((await again.find({ type: 'Text', text: /RAM/ }))?.text).toBe('RAM 1.0 GB')
+  expect((await again.find({ type: 'Text', text: /GB/ }))?.text).toBe('1.0 GB')
   await again.unmount()
 })
 

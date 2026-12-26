@@ -1,14 +1,15 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
-import type { MonitorDetail, MonitorLine } from '../types'
+import type { MonitorDetail, MonitorLine, MonitorMenu } from '../types'
 import { drawBar, drawDetail, levelOf } from './monitor-look.js'
 import { cpuBetween, largestOf, machineCpu, parseCpuList, parseMachineTicks, parseMemory, readMachineGpu, readSessionGpu, readTree } from './monitor-measure.js'
 import type { MachineTicks, Sample } from './monitor-measure.js'
 
-// The session monitor: a thin row above the prompt with what this session uses and two
-// buttons for the session skills, and a pane with the details. Each session measures
-// itself alone. One that is idle, runs nothing and has its pane closed has no timer.
+// The session monitor: a small cluster above the prompt's right corner with what this
+// session uses and a menu of the session skills, and a pane with the details. Each
+// session measures itself alone. One that is idle, runs nothing and has its pane closed
+// has no timer.
 
 const PANE = 'alan-monitor'
 const RESTORE = 'alan:restore-sessions'
@@ -21,12 +22,13 @@ const TURN_MS = 10_000
 const CHILDREN_MS = 30_000
 // Closer together, the CPU figure is noise.
 const MIN_GAP_MS = 2_000
-const ASK_MS = 8_000
+// An open menu closes by itself.
+const MENU_MS = 8_000
 
 const isOn = atom({ plugin: 'alan', key: 'isMonitorOn' } as const, false)
 const line = atom({ plugin: 'alan', key: 'monitorLine' } as const, null, { shape: 'line-2' })
 const detail = atom({ plugin: 'alan', key: 'monitorDetail' } as const, null, { shape: 'detail-2' })
-const isAsking = atom({ plugin: 'alan', key: 'isMonitorAsking' } as const, false)
+const menu = atom({ plugin: 'alan', key: 'monitorMenu' } as const, 'closed')
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -39,7 +41,7 @@ let lastTicks: MachineTicks | undefined
 let shownLine: MonitorLine | null = null
 let shownDetail: MonitorDetail | null = null
 let timer: Timer | undefined
-let askTimer: Timer | undefined
+let menuTimer: Timer | undefined
 let isMeasuring = false
 let isPaneOpen = false
 const turns = new Set<string>()
@@ -138,7 +140,7 @@ export async function startMonitor($: EngineInterface) {
   try {
     threads = parseCpuList(await $.fs.read('/sys/devices/system/cpu/online'))
   } catch {
-    // The row keeps its buttons and shows no figures.
+    // The row keeps its menu and shows no figures.
     return
   }
   hasGpu = await $.fs.exists('/dev/nvidiactl').catch(() => false)
@@ -153,7 +155,7 @@ async function stopMonitor($: EngineInterface) {
   timer = undefined
   last = undefined
   shownLine = null
-  await setAsking($, false)
+  await show($, 'closed')
   await update($, isOn, () => false)
   await update($, line, () => null)
 
@@ -196,10 +198,10 @@ async function runSkill($: EngineInterface, command: string, isWorking: boolean)
   }
 }
 
-async function setAsking($: EngineInterface, value: boolean) {
-  askTimer?.cancel()
-  askTimer = value ? $.clock.after(ASK_MS, () => void update($, isAsking, () => false)) : undefined
-  await update($, isAsking, () => value)
+async function show($: EngineInterface, next: MonitorMenu) {
+  menuTimer?.cancel()
+  menuTimer = next === 'closed' ? undefined : $.clock.after(MENU_MS, () => void update($, menu, () => 'closed' as const))
+  await update($, menu, () => next)
 }
 
 export function registerMonitor(on: On) {
@@ -247,19 +249,21 @@ export function registerMonitor(on: On) {
     if (e.props.hasSurvey || !(await read($, isOn))) {
       return next(e)
     }
-    const kit = e.surface === 'desktop' ? $.ui.resolve(e) : undefined
-    const ui = kit ?? $.ui.resolve(e)
+    const desktop = e.surface === 'desktop' ? $.ui.resolve(e) : undefined
+    const ui = desktop ?? $.ui.resolve(e)
     const { isWorking } = e.props
 
-    return drawBar({ ui, Svg: kit?.Svg }, await read($, line), await read($, isAsking), {
+    return drawBar({ ui, desktop }, await read($, line), await read($, menu), {
       toggle: () => toggle($),
-      restore: () => runSkill($, RESTORE, isWorking),
-      askClean: () => setAsking($, true),
+      show: to => show($, to),
+      restore: async () => {
+        await show($, 'closed')
+        await runSkill($, RESTORE, isWorking)
+      },
       clean: async () => {
-        await setAsking($, false)
+        await show($, 'closed')
         await runSkill($, CLEAN, isWorking)
       },
-      keep: () => setAsking($, false),
     })
   })
 
