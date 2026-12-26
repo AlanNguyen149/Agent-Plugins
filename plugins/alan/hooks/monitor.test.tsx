@@ -307,7 +307,7 @@ test('on the desktop, a link over each button does what the button does', async 
   await $.session.start(START)
   await clock.settle()
   const bar = await $.ui.mount(BAR)
-  const href = 'https://github.com/NaKMiers/agent-plugins#session-monitor'
+  const href = 'https://github.com/AlanNguyen149/agent-plugins#session-monitor'
 
   await bar.press({ key: 'monitor-link', link: { href } })
   await clock.settle()

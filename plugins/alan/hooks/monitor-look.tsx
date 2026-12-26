@@ -96,7 +96,7 @@ const drawTextBar = ({ Box, Text, Button }: Ui, figures: Figure[], menu: Monitor
 // The desktop app shows an arrow over every button and a hand over links alone. So a
 // link lies over each button: a clear picture, cut to the button's size. A plain click
 // on it is a press; one with ctrl or the middle button opens this page, as links do.
-const PAGE = 'https://github.com/NaKMiers/agent-plugins#session-monitor'
+const PAGE = 'https://github.com/AlanNguyen149/agent-plugins#session-monitor'
 const CLEAR = 'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%222000%22%20height=%222000%22/%3E'
 
 function drawDesktopBar(
