@@ -148,8 +148,16 @@ test('a press opens the pane, a second one closes it and stops the timer', async
     await pane.unmount()
   }
 
-  await bar.press({ key: 'monitor' })
+  // What the session leaves alone says so, and Claude by itself needs no list.
   delete world.processes[200]
+  world.swapUsedMiB = 0
+  await clock.advance(20_000)
+  const quiet = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await quiet.findAll({ type: 'Text', text: /^Không dùng$/ })).length).toBe(2)
+  expect(await quiet.find({ type: 'Text', text: /Tiến trình/ })).toBeUndefined()
+  await quiet.unmount()
+
+  await bar.press({ key: 'monitor' })
   await clock.advance(60_000)
   world.measured = 0
   await clock.advance(600_000)
@@ -199,7 +207,9 @@ test('the open pane measures CPU, RAM, GPU and swap of the session and of the ma
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const pane = await $.ui.mount({ ...PANE, surface })
-    for (const text of ['0%', '1.0 GB / 16.0 GB', '35%', '512 MB / 8.0 GB', '20 MB / 4.0 GB', '25%', '8.0 GB / 16.0 GB', '61%', '900 MB / 8.0 GB', '100 MB / 4.0 GB']) {
+    const session = ['1.0 GB', '6.1% RAM của máy', '0%', '35%', 'VRAM 512 MB', '20 MB', '0.5% swap của máy']
+    const whole = ['25%', '8.0 GB / 16.0 GB', '61%', '900 MB / 8.0 GB', '100 MB / 4.0 GB']
+    for (const text of [...session, ...whole, 'python3']) {
       expect(await pane.find({ type: 'Text', text: new RegExp(`^${text}$`) })).toBeDefined()
     }
     expect(await pane.find({ type: 'Button' })).toBeUndefined()

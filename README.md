@@ -29,7 +29,7 @@ free-up-space never deletes without a tick, and keeps trash and Docker behind an
 
 A thin row above the prompt, from the mod in `hooks/`.
 
-- The row: the RAM, CPU, GPU, VRAM and swap this session uses, its `claude` process and every command it started; one that is zero is left out. Press anywhere on it to open or close a pane at the right with the same figures for the session and for the whole machine, and the session's largest processes.
+- The row: the RAM, CPU, GPU, VRAM and swap this session uses, its `claude` process and every command it started; one that is zero is left out. Press anywhere on it to open or close a pane at the right with the same figures for the session and for the whole machine, and the session's largest processes when Claude is not alone.
 - Its two tiles at the right run `/alan:restore-sessions` and `/alan:clean-sessions`. Cleaning cannot be undone, so it asks once more first. While Claude works, a pressed command waits for the turn to end.
 
 Run `/alan-monitor` to turn it off or on, or `/alan-monitor on` or `off`. It works at once in the session where it is typed, also during a turn, and in every session started after it; other open sessions keep what they have. While off, nothing is measured.

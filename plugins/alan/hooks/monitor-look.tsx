@@ -82,21 +82,23 @@ function drawDesktopBar(
   isAsking: boolean,
   actions: BarActions,
 ) {
-  // The app pads one line of the band up to 48 px, and drops a margin of the row itself.
-  // Half a line off each side of every part gives 28 px, with the parts still centered.
-  const slim = { marginY: -1 } as const
+  // The app gives the band 40 px at least, and 14 px of padding above and below a line,
+  // so 48 for one line. Parts 24 px high that count as 12 give the 40, and stay centered.
+  // The margin is on the parts since the app drops one on the row itself.
+  const height = 1.2
+  const slim = { marginY: -0.6 } as const
   // A small tinted tile that lights up, with its words beside it, under the pointer.
   const tile = (key: string, label: string, color: string, drawing: RenderElement, onPress: () => unknown) => (
     <Box {...slim} flexShrink={0}>
       <Button key={key} plain label={label} onPress={() => void onPress()}>
         <Box
-          borderStyle="single"
+          borderStyle="round"
           borderColor={`${color}59`}
           backgroundColor={`${color}1f`}
           hover={{ scope: `alan-${key}`, backgroundColor: `${color}47`, borderColor: color }}
-          paddingX={0.8}
+          paddingX={1}
           paddingY={0}
-          height={1}
+          height={height}
           alignItems="center"
           justifyContent="center"
         >
@@ -105,7 +107,7 @@ function drawDesktopBar(
       </Button>
     </Box>
   )
-  const picture = (paths: string, color: string, label: string) => <Svg source={icon(paths, color)} alt={label} width={14} height={14} />
+  const picture = (paths: string, color: string, label: string) => <Svg source={icon(paths, color)} alt={label} width={16} height={16} />
   const hint = (key: string, text: string) => (
     <Box {...slim} display="none" hover={{ scope: `alan-${key}`, display: 'flex' }}>
       <Text size="caption" dimColor>{text}</Text>
@@ -114,11 +116,12 @@ function drawDesktopBar(
   const words = figures.map(pair => pair.join(' ')).join(', ')
 
   return (
-    <Box alignItems="center" gap={1}>
-      <Box {...slim} flexGrow={1} flexShrink={1} flexDirection="column">
+    <Box alignItems="center" gap={1} marginRight={-0.5}>
+      {/* Its light under the pointer reaches past the figures, into the band's own padding. */}
+      <Box {...slim} marginLeft={-1} flexGrow={1} flexShrink={1} flexDirection="column">
         <Button key="monitor" plain label={`${words || 'Tài nguyên'}. Mở hoặc đóng chi tiết`} onPress={() => void actions.toggle()}>
-          <Box alignItems="center" gap={1.5} height={1} overflow="hidden">
-            <Svg source={icon(CHIP, LEVEL_COLORS[level])} alt="" width={14} height={14} />
+          <Box alignItems="center" gap={1.5} height={height} paddingX={1} overflow="hidden">
+            <Svg source={icon(CHIP, LEVEL_COLORS[level])} alt="" width={16} height={16} />
             {figures.length === 0 && <Text size="caption" dimColor>Tài nguyên</Text>}
             {figures.map(([name, text]) => (
               <Text size="caption" tabular wrap="truncate-end">
@@ -140,18 +143,15 @@ function drawDesktopBar(
 }
 
 const percent = (share: number): `${number}%` => `${Math.round(Math.max(0, Math.min(1, share || 0)) * 100)}%`
+// `0.5%`: most sessions are under one percent of something.
+const finePercent = (share: number) => {
+  const amount = Math.max(0, share || 0) * 100
 
-const gauge = ({ Box, Text }: Ui, isTerminal: boolean, name: string, value: string, share: number, color: string) => (
-  <Box flexDirection="column" gap={isTerminal ? 0 : 'xs'}>
-    <Box justifyContent="space-between" gap={1}>
-      <Text>{name}</Text>
-      <Text tabular dimColor>{value}</Text>
-    </Box>
-    <Box height={isTerminal ? 1 : 0.3} backgroundColor={isTerminal ? 'userMessageBackground' : 'promptBorder'}>
-      <Box width={percent(share)} height={isTerminal ? 1 : 0.3} backgroundColor={color} />
-    </Box>
-  </Box>
-)
+  return `${amount > 0 && amount < 10 ? amount.toFixed(1) : Math.round(amount)}%`
+}
+
+const UNUSED = 'Không dùng'
+const CARD = { borderStyle: 'round', borderColor: '#8b897640', backgroundColor: '#8b897614', paddingX: 'md', paddingY: 'sm' } as const
 
 export function drawDetail(ui: Ui, isTerminal: boolean, detail: MonitorDetail | null): RenderElement {
   const { Box, Text } = ui
@@ -161,38 +161,79 @@ export function drawDetail(ui: Ui, isTerminal: boolean, detail: MonitorDetail | 
   }
   const { session, machine, totals, processes } = detail
   const hidden = detail.processCount - processes.length
-  // The same rows for both, in the same order, so the two are read side by side. A
-  // machine without an NVIDIA GPU or without swap has no row for it.
-  const gauges = (use: MonitorDetail['machine'], ramColor: string) => {
-    const size = (mib: number, total: number) => `${sizeOf(mib)} / ${sizeOf(total)}`
+  const hasGpu = totals.vramMiB > 0
+  const isOnGpu = session.gpu > 0 || session.vramMiB > 0
+  const card = isTerminal ? {} : CARD
 
-    return (
-      <Box flexDirection="column" gap={isTerminal ? 0 : 'sm'}>
-        {gauge(ui, isTerminal, 'CPU', use.cpu === null ? 'Đang đo...' : `${use.cpu}%`, (use.cpu ?? 0) / 100, COLORS.cpu)}
-        {gauge(ui, isTerminal, 'RAM', size(use.ramMiB, totals.ramMiB), use.ramMiB / totals.ramMiB, ramColor)}
-        {totals.vramMiB > 0 && gauge(ui, isTerminal, 'GPU', `${use.gpu}%`, use.gpu / 100, COLORS.gpu)}
-        {totals.vramMiB > 0 && gauge(ui, isTerminal, 'VRAM', size(use.vramMiB, totals.vramMiB), use.vramMiB / totals.vramMiB, COLORS.vram)}
-        {totals.swapMiB > 0 && gauge(ui, isTerminal, 'Swap', size(use.swapMiB, totals.swapMiB), use.swapMiB / totals.swapMiB, COLORS.swap)}
-      </Box>
-    )
-  }
+  const heading = (title: string) => <Text size="footnote" weight="semibold" dimColor>{title}</Text>
+  // The session's own figures: the number first, as an empty bar would say nothing.
+  const tile = (name: string, value: string, note: string) => (
+    <Box {...card} width="50%" flexDirection="column">
+      <Text size="caption" dimColor>{name}</Text>
+      <Text size={value === UNUSED ? 'body' : 'heading'} weight={value === UNUSED ? 'regular' : 'semibold'} dimColor={value === UNUSED} tabular>{value}</Text>
+      <Text size="caption" dimColor>{note}</Text>
+    </Box>
+  )
+  // The machine's: one line each, so the bars start and end together.
+  const meter = (name: string, share: number, value: string, color: string) => (
+    <Box alignItems="center" gap={1}>
+      <Box width={6} flexShrink={0}><Text size="caption">{name}</Text></Box>
+      {isTerminal ? (
+        <Box flexGrow={1} height={1} backgroundColor="userMessageBackground">
+          <Box width={percent(share)} height={1} backgroundColor={color} />
+        </Box>
+      ) : (
+        // A border of the fill's own color is what rounds a Box.
+        <Box flexGrow={1} height={0.4} borderStyle="round" borderColor="#8b897633" backgroundColor="#8b897633" paddingX={0} paddingY={0} overflow="hidden">
+          {percent(share) !== '0%' && <Box width={percent(share)} borderStyle="round" borderColor={color} backgroundColor={color} paddingX={0} paddingY={0} />}
+        </Box>
+      )}
+      <Box width={16} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular dimColor>{value}</Text></Box>
+    </Box>
+  )
+  const size = (mib: number, total: number) => `${sizeOf(mib)} / ${sizeOf(total)}`
 
   return (
-    <Box flexDirection="column" gap={1}>
-      <Text weight="semibold">Session này</Text>
-      {gauges(session, LEVEL_COLORS[levelOf(session.ramMiB, totals.ramMiB)])}
-      <Text weight="semibold">Cả máy</Text>
-      {gauges(machine, LEVEL_COLORS.ok)}
-      <Text weight="semibold">Tiến trình của session</Text>
+    <Box flexDirection="column" gap={isTerminal ? 1 : 'md'}>
       <Box flexDirection="column" gap={isTerminal ? 0 : 'xs'}>
-        {processes.map(one => (
-          <Box justifyContent="space-between" gap={1}>
-            <Box flexShrink={1}><Text size="caption" wrap="truncate-end">{one.label}</Text></Box>
-            <Box flexShrink={0}><Text size="caption" tabular dimColor>{`${sizeOf(one.ramMiB)} · ${one.cpu}%`}</Text></Box>
+        {heading('Session này')}
+        <Box gap={isTerminal ? 1 : 'xs'}>
+          {tile('RAM', sizeOf(session.ramMiB), `${finePercent(session.ramMiB / totals.ramMiB)} RAM của máy`)}
+          {tile('CPU', `${session.cpu ?? 0}%`, 'tính trên mọi nhân')}
+        </Box>
+        {(hasGpu || totals.swapMiB > 0) && (
+          <Box gap={isTerminal ? 1 : 'xs'}>
+            {hasGpu && tile('GPU', isOnGpu ? `${session.gpu}%` : UNUSED, `VRAM ${sizeOf(session.vramMiB)}`)}
+            {totals.swapMiB > 0 && tile('Swap', session.swapMiB > 0 ? sizeOf(session.swapMiB) : UNUSED, `${finePercent(session.swapMiB / totals.swapMiB)} swap của máy`)}
           </Box>
-        ))}
-        {hidden > 0 && <Text size="caption" dimColor>{`và ${hidden} tiến trình nhỏ hơn`}</Text>}
+        )}
       </Box>
+      <Box flexDirection="column" gap={isTerminal ? 0 : 'xs'}>
+        {heading('Cả máy')}
+        <Box {...card} flexDirection="column" gap={isTerminal ? 0 : 'xs'}>
+          {meter('CPU', (machine.cpu ?? 0) / 100, machine.cpu === null ? 'Đang đo...' : `${machine.cpu}%`, COLORS.cpu)}
+          {meter('RAM', machine.ramMiB / totals.ramMiB, size(machine.ramMiB, totals.ramMiB), COLORS.cpu)}
+          {hasGpu && meter('GPU', machine.gpu / 100, `${machine.gpu}%`, COLORS.gpu)}
+          {hasGpu && meter('VRAM', machine.vramMiB / totals.vramMiB, size(machine.vramMiB, totals.vramMiB), COLORS.vram)}
+          {totals.swapMiB > 0 && meter('Swap', machine.swapMiB / totals.swapMiB, size(machine.swapMiB, totals.swapMiB), COLORS.swap)}
+        </Box>
+      </Box>
+      {/* With Claude alone, the list would only repeat the tiles. */}
+      {processes.length > 1 && (
+        <Box flexDirection="column" gap={isTerminal ? 0 : 'xs'}>
+          {heading('Tiến trình của session')}
+          <Box {...card} flexDirection="column" gap={isTerminal ? 0 : 'xs'}>
+            {processes.map(one => (
+              <Box gap={1}>
+                <Box flexGrow={1} flexShrink={1} minWidth={0}><Text size="caption" wrap="truncate-end">{one.label}</Text></Box>
+                <Box width={8} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular>{sizeOf(one.ramMiB)}</Text></Box>
+                <Box width={5} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular dimColor>{`${one.cpu}%`}</Text></Box>
+              </Box>
+            ))}
+            {hidden > 0 && <Text size="caption" dimColor>{`và ${hidden} tiến trình nhỏ hơn`}</Text>}
+          </Box>
+        </Box>
+      )}
     </Box>
   )
 }
